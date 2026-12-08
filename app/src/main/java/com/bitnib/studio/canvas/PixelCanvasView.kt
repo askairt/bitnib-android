@@ -114,6 +114,9 @@ class PixelCanvasView(
     private var lastPinchMidY = 0f
     private var isStrokeActive = false
     private var virtualCursorPressing = false
+    private var activeVirtualTool: CanvasTool? = null
+    private var virtualAccumX = 0f
+    private var virtualAccumY = 0f
 
     private val renderer = CanvasRenderer()
 
@@ -163,23 +166,76 @@ class PixelCanvasView(
     // Called from Compose Virtual Cursor Thumb Action Pad
     fun onVirtualActionDown(overrideTool: CanvasTool? = null) {
         val effective = overrideTool ?: config.tool
+        activeVirtualTool = effective
         virtualCursorPressing = true
         beginToolAt(cursorX, cursorY, effective)
     }
 
     fun onVirtualActionUp(overrideTool: CanvasTool? = null) {
-        val effective = overrideTool ?: config.tool
+        val effective = overrideTool ?: activeVirtualTool ?: config.tool
         virtualCursorPressing = false
+        activeVirtualTool = null
         endToolAt(cursorX, cursorY, effective)
     }
 
     fun nudgeCursor(dx: Int, dy: Int) {
-        cursorX = (cursorX + dx).coerceIn(0, spriteW - 1)
-        cursorY = (cursorY + dy).coerceIn(0, spriteH - 1)
+        cursorX = (cursorX + dx).coerceIn(0, (spriteW - 1).coerceAtLeast(0))
+        cursorY = (cursorY + dy).coerceIn(0, (spriteH - 1).coerceAtLeast(0))
         onHoverPixelChanged(cursorX, cursorY)
         if (virtualCursorPressing) {
-            moveToolAt(cursorX, cursorY, config.tool)
+            moveToolAt(cursorX, cursorY, activeVirtualTool ?: config.tool)
         }
+        requestRender()
+    }
+
+    fun dragVirtualCursorBy(dxPx: Float, dyPx: Float) {
+        val stepPx = maxOf(pixelsPerSpritePx * 0.7f, 10f)
+        virtualAccumX += dxPx
+        virtualAccumY += dyPx
+        var stepsX = (virtualAccumX / stepPx).toInt()
+        var stepsY = (virtualAccumY / stepPx).toInt()
+        if (stepsX == 0 && stepsY == 0) return
+
+        virtualAccumX -= stepsX * stepPx
+        virtualAccumY -= stepsY * stepPx
+
+        val maxW = (spriteW - 1).coerceAtLeast(0)
+        val maxH = (spriteH - 1).coerceAtLeast(0)
+        val effective = activeVirtualTool ?: config.tool
+        var moved = false
+
+        while (stepsX != 0 || stepsY != 0) {
+            val sx = stepsX.coerceIn(-1, 1)
+            val sy = stepsY.coerceIn(-1, 1)
+            val nx = (cursorX + sx).coerceIn(0, maxW)
+            val ny = (cursorY + sy).coerceIn(0, maxH)
+            if (nx != cursorX || ny != cursorY) {
+                cursorX = nx
+                cursorY = ny
+                moved = true
+                if (virtualCursorPressing) {
+                    moveToolAt(cursorX, cursorY, effective)
+                }
+            }
+            stepsX -= sx
+            stepsY -= sy
+        }
+
+        if (moved) {
+            onHoverPixelChanged(cursorX, cursorY)
+            requestRender()
+        }
+    }
+
+    fun resetVirtualDragAccum() {
+        virtualAccumX = 0f
+        virtualAccumY = 0f
+    }
+
+    fun panAndZoomBy(dPanX: Float, dPanY: Float, scaleFactor: Float) {
+        camCenterX -= dPanX / pixelsPerSpritePx
+        camCenterY -= dPanY / pixelsPerSpritePx
+        pixelsPerSpritePx = (pixelsPerSpritePx * scaleFactor).coerceIn(2f, 128f)
         requestRender()
     }
 

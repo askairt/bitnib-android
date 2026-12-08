@@ -3,6 +3,7 @@ package com.bitnib.studio.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,13 +11,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -54,6 +55,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -71,11 +73,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.bitnib.studio.canvas.CanvasTool
 import com.bitnib.studio.canvas.PixelCanvasView
 
@@ -123,8 +129,7 @@ fun StudioScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .displayCutoutPadding()
         ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 1. Top Compact Bar
@@ -169,6 +174,60 @@ fun StudioScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
+                // Two-hand Smart Cursor trackpad layer (sits above AndroidView, below floating buttons)
+                if (vm.canvasConfig.virtualCursor) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    var maxPointers = 0
+                                    var moved = false
+                                    val downTime = System.currentTimeMillis()
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val pressed = event.changes.filter { it.pressed }
+                                        if (pressed.isEmpty()) {
+                                            val elapsed = System.currentTimeMillis() - downTime
+                                            if (!moved && elapsed < 260L) {
+                                                if (maxPointers == 2) vm.undo()
+                                                else if (maxPointers >= 3) vm.redo()
+                                            }
+                                            canvasViewRef?.resetVirtualDragAccum()
+                                            break
+                                        }
+                                        maxPointers = maxOf(maxPointers, pressed.size)
+                                        if (pressed.size == 1 && maxPointers == 1) {
+                                            val ch = pressed[0]
+                                            val delta = ch.position - ch.previousPosition
+                                            if (delta.getDistance() > 2f) moved = true
+                                            if (ch.pressed && ch.previousPressed) {
+                                                canvasViewRef?.dragVirtualCursorBy(delta.x, delta.y)
+                                            }
+                                            ch.consume()
+                                        } else if (pressed.size >= 2) {
+                                            val p0 = pressed[0].position
+                                            val p1 = pressed[1].position
+                                            val centroid = (p0 + p1) * 0.5f
+                                            val dist = (p1 - p0).getDistance().coerceAtLeast(1f)
+                                            if (pressed[0].previousPressed && pressed[1].previousPressed) {
+                                                val prevCentroid = (pressed[0].previousPosition + pressed[1].previousPosition) * 0.5f
+                                                val prevDist = (pressed[1].previousPosition - pressed[0].previousPosition).getDistance().coerceAtLeast(1f)
+                                                val dPan = centroid - prevCentroid
+                                                val scale = dist / prevDist
+                                                if (dPan.getDistance() > 4f || kotlin.math.abs(scale - 1f) > 0.02f) {
+                                                    moved = true
+                                                }
+                                                canvasViewRef?.panAndZoomBy(dPan.x, dPan.y, scale)
+                                            }
+                                            pressed.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                            }
+                    )
+                }
+
                 // Top-left coordinate & mode pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -199,13 +258,17 @@ fun StudioScreen(
                     )
                 }
 
-                // Floating Virtual Cursor Thumb Pad (bottom-right)
+                // Split Smart Cursor Pads: Draw buttons on user's chosen side, Arrows on counter side
                 if (vm.canvasConfig.virtualCursor) {
-                    VirtualCursorPad(
+                    val drawAlign = if (vm.drawButtonsOnLeft) Alignment.BottomStart else Alignment.BottomEnd
+                    val arrowAlign = if (vm.drawButtonsOnLeft) Alignment.BottomEnd else Alignment.BottomStart
+
+                    DrawActionPad(
+                        drawOnLeft = vm.drawButtonsOnLeft,
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
+                            .align(drawAlign)
                             .padding(12.dp),
-                        onNudge = { dx, dy -> canvasViewRef?.nudgeCursor(dx, dy) },
+                        onSwapSide = { vm.toggleDrawButtonsSide() },
                         onDrawDown = { canvasViewRef?.onVirtualActionDown(null) },
                         onDrawUp = { canvasViewRef?.onVirtualActionUp(null) },
                         onEraseDown = { canvasViewRef?.onVirtualActionDown(CanvasTool.ERASER) },
@@ -214,6 +277,13 @@ fun StudioScreen(
                             canvasViewRef?.onVirtualActionDown(CanvasTool.EYEDROPPER)
                             canvasViewRef?.onVirtualActionUp(CanvasTool.EYEDROPPER)
                         }
+                    )
+
+                    ArrowNudgePad(
+                        modifier = Modifier
+                            .align(arrowAlign)
+                            .padding(12.dp),
+                        onNudge = { dx, dy -> canvasViewRef?.nudgeCursor(dx, dy) }
                     )
                 }
             }
@@ -233,8 +303,14 @@ fun StudioScreen(
 
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp)
-        )
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp)
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = StudioColors.PanelElevated,
+                contentColor = StudioColors.TextPrimary
+            )
+        }
         }
     }
 
@@ -434,6 +510,12 @@ private fun ModifierStrip(vm: StudioViewModel) {
         QuickTogglePill("SymV", cfg.symmetryV) { vm.toggleSymmetryV() }
         QuickTogglePill("Tile", cfg.tiled) { vm.toggleTiled() }
         QuickTogglePill("Grid", cfg.showGrid) { vm.toggleGrid() }
+        if (cfg.virtualCursor) {
+            QuickTogglePill(
+                if (vm.drawButtonsOnLeft) "Draw:L" else "Draw:R",
+                true
+            ) { vm.toggleDrawButtonsSide() }
+        }
         QuickTogglePill("${cfg.brushSize}px", cfg.brushSize > 1) {
             val next = when (cfg.brushSize) {
                 1 -> 2
@@ -443,6 +525,18 @@ private fun ModifierStrip(vm: StudioViewModel) {
             }
             vm.setBrushSize(next)
         }
+    }
+}
+
+@Composable
+internal fun ImmersiveDialogEffect() {
+    val view = LocalView.current
+    androidx.compose.runtime.SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
     }
 }
 
@@ -470,100 +564,139 @@ internal fun QuickTogglePill(label: String, active: Boolean, onClick: () -> Unit
 }
 
 @Composable
-private fun VirtualCursorPad(
+private fun ArrowNudgePad(
     modifier: Modifier = Modifier,
-    onNudge: (Int, Int) -> Unit,
+    onNudge: (Int, Int) -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(StudioColors.Panel.copy(alpha = 0.85f))
+            .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+            .padding(2.dp)
+    ) {
+        NudgeBtn(Icons.Default.KeyboardArrowUp) { onNudge(0, -1) }
+        Row {
+            NudgeBtn(Icons.AutoMirrored.Filled.KeyboardArrowLeft) { onNudge(-1, 0) }
+            Spacer(Modifier.width(24.dp))
+            NudgeBtn(Icons.AutoMirrored.Filled.KeyboardArrowRight) { onNudge(1, 0) }
+        }
+        NudgeBtn(Icons.Default.KeyboardArrowDown) { onNudge(0, 1) }
+    }
+}
+
+@Composable
+private fun DrawActionPad(
+    drawOnLeft: Boolean,
+    modifier: Modifier = Modifier,
+    onSwapSide: () -> Unit,
     onDrawDown: () -> Unit,
     onDrawUp: () -> Unit,
     onEraseDown: () -> Unit,
     onEraseUp: () -> Unit,
     onPickTap: () -> Unit
 ) {
-    Column(
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier
-    ) {
-        // Precision 1px D-pad
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(StudioColors.Panel.copy(alpha = 0.85f))
-                .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
-                .padding(2.dp)
-        ) {
-            NudgeBtn(Icons.Default.KeyboardArrowUp) { onNudge(0, -1) }
-            Row {
-                NudgeBtn(Icons.AutoMirrored.Filled.KeyboardArrowLeft) { onNudge(-1, 0) }
-                Spacer(Modifier.width(24.dp))
-                NudgeBtn(Icons.AutoMirrored.Filled.KeyboardArrowRight) { onNudge(1, 0) }
-            }
-            NudgeBtn(Icons.Default.KeyboardArrowDown) { onNudge(0, 1) }
-        }
-
-        // Thumb Draw / Erase / Pick action buttons
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = StudioColors.PanelElevated.copy(alpha = 0.92f),
-                modifier = Modifier
-                    .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
-                    .clickable { onPickTap() }
-            ) {
-                Text(
-                    "PICK",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = StudioColors.TextPrimary,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
-                )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = StudioColors.PanelElevated.copy(alpha = 0.92f),
-                modifier = Modifier
-                    .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
-                    .pointerInput(Unit) {
-                        detectTapGestures(
-                            onPress = {
-                                onEraseDown()
-                                tryAwaitRelease()
-                                onEraseUp()
-                            }
-                        )
+    val drawBtn: @Composable () -> Unit = {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = StudioColors.AccentPrimary,
+            modifier = Modifier.pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        onDrawDown()
+                        tryAwaitRelease()
+                        onDrawUp()
                     }
-            ) {
-                Text(
-                    "ERASE",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = StudioColors.TextMuted,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
                 )
             }
+        ) {
+            Text(
+                "DRAW",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            )
+        }
+    }
 
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = StudioColors.AccentPrimary,
-                modifier = Modifier.pointerInput(Unit) {
+    val eraseBtn: @Composable () -> Unit = {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = StudioColors.PanelElevated.copy(alpha = 0.92f),
+            modifier = Modifier
+                .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
-                            onDrawDown()
+                            onEraseDown()
                             tryAwaitRelease()
-                            onDrawUp()
+                            onEraseUp()
                         }
                     )
                 }
-            ) {
-                Text(
-                    "DRAW",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                )
+        ) {
+            Text(
+                "ERASE",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = StudioColors.TextMuted,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
+            )
+        }
+    }
+
+    val pickBtn: @Composable () -> Unit = {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = StudioColors.PanelElevated.copy(alpha = 0.92f),
+            modifier = Modifier
+                .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                .clickable { onPickTap() }
+        ) {
+            Text(
+                "PICK",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = StudioColors.TextPrimary,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
+            )
+        }
+    }
+
+    val swapBtn: @Composable () -> Unit = {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = StudioColors.Panel.copy(alpha = 0.9f),
+            modifier = Modifier
+                .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                .clickable { onSwapSide() }
+        ) {
+            Icon(
+                Icons.Default.SwapHoriz,
+                contentDescription = "Swap Draw & Arrow Sides",
+                tint = StudioColors.AccentMcp,
+                modifier = Modifier.padding(8.dp).size(18.dp)
+            )
+        }
+    }
+
+    Column(
+        horizontalAlignment = if (drawOnLeft) Alignment.Start else Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+    ) {
+        swapBtn()
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (drawOnLeft) {
+                drawBtn()
+                eraseBtn()
+                pickBtn()
+            } else {
+                pickBtn()
+                eraseBtn()
+                drawBtn()
             }
         }
     }

@@ -45,6 +45,9 @@ class StudioViewModel {
     var showFloatingPreview by mutableStateOf(false)
         private set
 
+    var drawButtonsOnLeft by mutableStateOf(true)
+        private set
+
     var canUndo by mutableStateOf(false)
         private set
 
@@ -162,6 +165,15 @@ class StudioViewModel {
 
     fun toggleFloatingPreview() {
         showFloatingPreview = !showFloatingPreview
+    }
+
+    fun toggleDrawButtonsSide() {
+        drawButtonsOnLeft = !drawButtonsOnLeft
+        statusMessage = if (drawButtonsOnLeft) {
+            "Draw buttons: Left · Arrows: Right"
+        } else {
+            "Draw buttons: Right · Arrows: Left"
+        }
     }
 
     fun applyPalettePreset(colorsArgb: IntArray) {

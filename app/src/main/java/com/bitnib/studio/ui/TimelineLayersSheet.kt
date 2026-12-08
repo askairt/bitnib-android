@@ -71,6 +71,7 @@ fun TimelineLayersSheet(
         containerColor = StudioColors.Panel,
         contentColor = StudioColors.TextPrimary
     ) {
+        ImmersiveDialogEffect()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
