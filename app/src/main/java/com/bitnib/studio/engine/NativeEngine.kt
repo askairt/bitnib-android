@@ -229,6 +229,31 @@ object NativeEngine : SpriteCommandTarget {
         syncRevision()
     }
 
+    fun isPointInSelection(x: Int, y: Int): Boolean = nativeIsPointInSelection(x, y)
+
+    fun beginSelectionDrag(): Boolean {
+        val ok = nativeBeginSelectionDrag()
+        if (ok) syncRevision()
+        return ok
+    }
+
+    fun dragSelectionBy(dx: Int, dy: Int) {
+        nativeDragSelectionBy(dx, dy)
+        syncRevision()
+    }
+
+    fun commitFloatingSelection(): Boolean {
+        val committed = nativeCommitFloatingSelection()
+        syncRevision()
+        return committed
+    }
+
+    fun promoteSelectionToLayer(): Int {
+        val idx = nativePromoteSelectionToLayer()
+        if (idx >= 0) syncRevision()
+        return idx
+    }
+
     override fun flipSelection(horizontal: Boolean) {
         nativeFlipSelection(horizontal)
         syncRevision()
@@ -296,8 +321,20 @@ object NativeEngine : SpriteCommandTarget {
         return ok
     }
 
-    override fun resizeCanvas(newW: Int, newH: Int): Boolean {
-        val ok = nativeResizeCanvas(newW, newH)
+    override fun resizeCanvas(newW: Int, newH: Int, anchorX: Int, anchorY: Int): Boolean {
+        val ok = nativeResizeCanvas(newW, newH, anchorX, anchorY)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun cropToSelection(): Boolean {
+        val ok = nativeCropToSelection()
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun trimCanvas(): Boolean {
+        val ok = nativeTrimCanvas()
         if (ok) syncRevision()
         return ok
     }
@@ -314,6 +351,28 @@ object NativeEngine : SpriteCommandTarget {
         return ok
     }
 
+    override fun moveFrame(frameIndex: Int, delta: Int): Boolean {
+        val ok = nativeMoveFrame(frameIndex, delta)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun copyCelTo(srcFrame: Int, srcLayer: Int, dstFrame: Int, dstLayer: Int): Boolean {
+        val ok = nativeCopyCelTo(srcFrame, srcLayer, dstFrame, dstLayer)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    fun copyCel(frameIndex: Int, layerIndex: Int): Boolean = nativeCopyCel(frameIndex, layerIndex)
+
+    fun pasteCel(frameIndex: Int, layerIndex: Int): Boolean {
+        val ok = nativePasteCel(frameIndex, layerIndex)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    fun hasCopiedCel(): Boolean = nativeHasCopiedCel()
+
     override fun unlinkCel(frameIndex: Int, layerIndex: Int): Boolean {
         val ok = nativeUnlinkCel(frameIndex, layerIndex)
         if (ok) syncRevision()
@@ -328,6 +387,24 @@ object NativeEngine : SpriteCommandTarget {
 
     override fun setLayerLocked(layerIndex: Int, locked: Boolean): Boolean {
         val ok = nativeSetLayerLocked(layerIndex, locked)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun addGroupLayer(name: String): Int {
+        val idx = nativeAddGroupLayer(name)
+        syncRevision()
+        return idx
+    }
+
+    override fun setLayerParent(layerIndex: Int, parentGroupIndex: Int): Boolean {
+        val ok = nativeSetLayerParent(layerIndex, parentGroupIndex)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun setLayerCollapsed(layerIndex: Int, collapsed: Boolean): Boolean {
+        val ok = nativeSetLayerCollapsed(layerIndex, collapsed)
         if (ok) syncRevision()
         return ok
     }
@@ -353,6 +430,12 @@ object NativeEngine : SpriteCommandTarget {
         val ok = nativeUpdatePaletteEntry(index, argbColor)
         if (ok) syncRevision()
         return ok
+    }
+
+    override fun extractPaletteFromSprite(maxColors: Int): Int {
+        val count = nativeExtractPaletteFromSprite(maxColors)
+        if (count > 0) syncRevision()
+        return count
     }
 
     fun getSelectionMask(): ByteArray? = nativeGetSelectionMask()
@@ -426,6 +509,11 @@ object NativeEngine : SpriteCommandTarget {
     private external fun nativeGetSelection(): IntArray
     private external fun nativeGetSelectionMask(): ByteArray?
     private external fun nativeMoveSelection(dx: Int, dy: Int)
+    private external fun nativeIsPointInSelection(x: Int, y: Int): Boolean
+    private external fun nativeBeginSelectionDrag(): Boolean
+    private external fun nativeDragSelectionBy(dx: Int, dy: Int)
+    private external fun nativeCommitFloatingSelection(): Boolean
+    private external fun nativePromoteSelectionToLayer(): Int
     private external fun nativeFlipSelection(horizontal: Boolean)
     private external fun nativeCopySelection(): Boolean
     private external fun nativePasteClipboard(dstX: Int, dstY: Int): Boolean
@@ -438,15 +526,26 @@ object NativeEngine : SpriteCommandTarget {
     private external fun nativeMoveLayer(layerIndex: Int, delta: Int): Boolean
     private external fun nativeDuplicateLayer(layerIndex: Int): Int
     private external fun nativeMergeLayerDown(layerIndex: Int): Boolean
-    private external fun nativeResizeCanvas(newW: Int, newH: Int): Boolean
+    private external fun nativeResizeCanvas(newW: Int, newH: Int, anchorX: Int, anchorY: Int): Boolean
+    private external fun nativeCropToSelection(): Boolean
+    private external fun nativeTrimCanvas(): Boolean
     private external fun nativeUpscale2xEpx(): Boolean
     private external fun nativeClearCel(frameIndex: Int, layerIndex: Int): Boolean
+    private external fun nativeMoveFrame(frameIndex: Int, delta: Int): Boolean
+    private external fun nativeCopyCel(frameIndex: Int, layerIndex: Int): Boolean
+    private external fun nativePasteCel(frameIndex: Int, layerIndex: Int): Boolean
+    private external fun nativeHasCopiedCel(): Boolean
+    private external fun nativeCopyCelTo(srcFrame: Int, srcLayer: Int, dstFrame: Int, dstLayer: Int): Boolean
     private external fun nativeUnlinkCel(frameIndex: Int, layerIndex: Int): Boolean
     private external fun nativeRenameLayer(layerIndex: Int, name: String): Boolean
     private external fun nativeSetLayerLocked(layerIndex: Int, locked: Boolean): Boolean
+    private external fun nativeAddGroupLayer(name: String): Int
+    private external fun nativeSetLayerParent(layerIndex: Int, parentGroupIndex: Int): Boolean
+    private external fun nativeSetLayerCollapsed(layerIndex: Int, collapsed: Boolean): Boolean
     private external fun nativeConvertColorMode(colorMode: Int): Boolean
     private external fun nativeReplaceColor(fromArgb: Int, toArgb: Int, allFrames: Boolean, allLayers: Boolean): Int
     private external fun nativeUpdatePaletteEntry(index: Int, argbColor: Int): Boolean
+    private external fun nativeExtractPaletteFromSprite(maxColors: Int): Int
     private external fun nativeUndo(): Boolean
     private external fun nativeRedo(): Boolean
     private external fun nativeCanUndo(): Boolean

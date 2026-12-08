@@ -33,7 +33,10 @@ uint8_t blendChannel(uint8_t d, uint8_t s, BlendMode mode) {
     }
 }
 
-void compositeLayersOnly(const SpriteDocument& doc, int frameIdx, std::vector<uint32_t>& outRgba) {
+void compositeLayersOnly(const SpriteDocument& doc,
+                         int frameIdx,
+                         std::vector<uint32_t>& outRgba,
+                         const FloatingSelection* floating = nullptr) {
     const int w = doc.width;
     const int h = doc.height;
     outRgba.assign(static_cast<size_t>(w) * h, 0u);
@@ -61,23 +64,60 @@ void compositeLayersOnly(const SpriteDocument& doc, int frameIdx, std::vector<ui
         if (layer.isGroup) continue;
 
         const Cel* cel = doc.resolveCel(frameIdx, li);
-        if (!cel || cel->isEmpty()) continue;
+        const bool hasFloating = (floating && floating->active &&
+                                  floating->frameIdx == frameIdx &&
+                                  floating->layerIdx == li &&
+                                  floating->w > 0 && floating->h > 0);
+        if ((!cel || cel->isEmpty()) && !hasFloating) continue;
 
-        uint8_t combinedOpacity = mul255(layer.opacity, cel->opacity);
+        uint8_t combinedOpacity = mul255(layer.opacity, cel ? cel->opacity : 255);
         if (combinedOpacity == 0) continue;
 
-        const int x0 = std::max(0, cel->x);
-        const int y0 = std::max(0, cel->y);
-        const int x1 = std::min(w, cel->x + cel->w);
-        const int y1 = std::min(h, cel->y + cel->h);
+        if (cel && !cel->isEmpty()) {
+            const int x0 = std::max(0, cel->x);
+            const int y0 = std::max(0, cel->y);
+            const int x1 = std::min(w, cel->x + cel->w);
+            const int y1 = std::min(h, cel->y + cel->h);
 
-        for (int y = y0; y < y1; ++y) {
-            size_t rowOffset = static_cast<size_t>(y) * w;
-            for (int x = x0; x < x1; ++x) {
-                uint32_t src = doc.getCelPixelRgba(*cel, x, y);
-                if (rgbaA(src) == 0) continue;
-                outRgba[rowOffset + x] =
-                    blendPixel(outRgba[rowOffset + x], src, layer.blendMode, combinedOpacity);
+            for (int y = y0; y < y1; ++y) {
+                size_t rowOffset = static_cast<size_t>(y) * w;
+                for (int x = x0; x < x1; ++x) {
+                    if (hasFloating) {
+                        int fx = x - floating->origX;
+                        int fy = y - floating->origY;
+                        if (fx >= 0 && fy >= 0 && fx < floating->origW && fy < floating->origH) {
+                            size_t fIdx = static_cast<size_t>(fy) * floating->origW + fx;
+                            if (fIdx < floating->origMask.size() && floating->origMask[fIdx] != 0) {
+                                continue;
+                            }
+                        }
+                    }
+                    uint32_t src = doc.getCelPixelRgba(*cel, x, y);
+                    if (rgbaA(src) == 0) continue;
+                    outRgba[rowOffset + x] =
+                        blendPixel(outRgba[rowOffset + x], src, layer.blendMode, combinedOpacity);
+                }
+            }
+        }
+
+        if (hasFloating) {
+            const int fx0 = std::max(0, floating->curX);
+            const int fy0 = std::max(0, floating->curY);
+            const int fx1 = std::min(w, floating->curX + floating->w);
+            const int fy1 = std::min(h, floating->curY + floating->h);
+
+            for (int y = fy0; y < fy1; ++y) {
+                size_t rowOffset = static_cast<size_t>(y) * w;
+                int ly = y - floating->curY;
+                for (int x = fx0; x < fx1; ++x) {
+                    int lx = x - floating->curX;
+                    size_t pIdx = static_cast<size_t>(ly) * floating->w + lx;
+                    if (pIdx >= floating->pixels.size()) continue;
+                    uint32_t src = floating->pixels[pIdx];
+                    if (rgbaA(src) == 0) continue;
+                    outRgba[rowOffset + x] =
+                        blendPixel(outRgba[rowOffset + x], src, layer.blendMode, combinedOpacity);
+                }
             }
         }
     }
@@ -143,9 +183,10 @@ uint32_t blendPixel(uint32_t dst, uint32_t src, BlendMode mode, uint8_t opacity)
 void compositeFrame(const SpriteDocument& doc,
                     int frameIdx,
                     int onionMode,
-                    std::vector<uint32_t>& outRgba) {
+                    std::vector<uint32_t>& outRgba,
+                    const FloatingSelection* floating) {
     if (onionMode <= 0 || doc.frames.size() <= 1) {
-        compositeLayersOnly(doc, frameIdx, outRgba);
+        compositeLayersOnly(doc, frameIdx, outRgba, floating);
         return;
     }
 
@@ -161,7 +202,7 @@ void compositeFrame(const SpriteDocument& doc,
         blendTintedBuffer(outRgba, scratch, 255, 107, 74, 58); // warm coral next
     }
 
-    compositeLayersOnly(doc, frameIdx, scratch);
+    compositeLayersOnly(doc, frameIdx, scratch, floating);
     for (size_t i = 0; i < outRgba.size(); ++i) {
         if (rgbaA(scratch[i]) > 0) {
             outRgba[i] = blendPixel(outRgba[i], scratch[i], BlendMode::NORMAL, 255);

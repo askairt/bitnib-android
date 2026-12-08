@@ -569,6 +569,29 @@ class McpProtocol(
                     textContent("{\"ok\":$ok}")
                 }
 
+                "add_group_layer" -> {
+                    val groupName = args.optString("name", "")
+                    val idx = engine.addGroupLayer(groupName)
+                    appendLog(name, "Added group layer #$idx", idx >= 0)
+                    textContent("{\"layerIndex\":$idx}")
+                }
+
+                "set_layer_parent" -> {
+                    val li = args.getInt("layerIndex")
+                    val parentIdx = args.getInt("parentGroupIndex")
+                    val ok = engine.setLayerParent(li, parentIdx)
+                    appendLog(name, "Set layer #$li parent=$parentIdx", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "set_layer_collapsed" -> {
+                    val li = args.getInt("layerIndex")
+                    val collapsed = args.getBoolean("collapsed")
+                    val ok = engine.setLayerCollapsed(li, collapsed)
+                    appendLog(name, "Group #$li collapsed=$collapsed", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
                 "delete_frame" -> {
                     val fi = args.getInt("frameIndex")
                     val ok = engine.deleteFrame(fi)
@@ -595,8 +618,40 @@ class McpProtocol(
                 "resize_canvas" -> {
                     val w = args.getInt("width")
                     val h = args.getInt("height")
-                    val ok = engine.resizeCanvas(w, h)
-                    appendLog(name, "Resized canvas to ${w}x${h}", ok)
+                    val ax = args.optInt("anchorX", -1)
+                    val ay = args.optInt("anchorY", -1)
+                    val ok = engine.resizeCanvas(w, h, ax, ay)
+                    appendLog(name, "Resized canvas to ${w}x${h} (anchor $ax,$ay)", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "crop_to_selection" -> {
+                    val ok = engine.cropToSelection()
+                    appendLog(name, "Cropped canvas to active selection", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "trim_canvas" -> {
+                    val ok = engine.trimCanvas()
+                    appendLog(name, "Trimmed transparent canvas borders", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "move_frame" -> {
+                    val fi = args.getInt("frameIndex")
+                    val delta = args.getInt("delta")
+                    val ok = engine.moveFrame(fi, delta)
+                    appendLog(name, "Moved frame #$fi delta=$delta", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "copy_cel" -> {
+                    val sf = args.getInt("srcFrame")
+                    val sl = args.getInt("srcLayer")
+                    val df = args.getInt("dstFrame")
+                    val dl = args.getInt("dstLayer")
+                    val ok = engine.copyCelTo(sf, sl, df, dl)
+                    appendLog(name, "Copied cel F$sf L$sl -> F$df L$dl", ok)
                     textContent("{\"ok\":$ok}")
                 }
 
@@ -630,6 +685,13 @@ class McpProtocol(
                     val ok = engine.updatePaletteEntry(idx, col)
                     appendLog(name, "Palette #$idx -> ${args.getString("color")}", ok)
                     textContent("{\"ok\":$ok}")
+                }
+
+                "extract_palette_from_sprite" -> {
+                    val maxColors = args.optInt("maxColors", 256)
+                    val count = engine.extractPaletteFromSprite(maxColors)
+                    appendLog(name, "Extracted $count colors from sprite", count > 0)
+                    textContent("{\"ok\":${count > 0},\"extractedCount\":$count}")
                 }
 
                 "undo" -> {
@@ -1052,6 +1114,34 @@ class McpProtocol(
             )
             put(
                 toolDef(
+                    "add_group_layer",
+                    "Creates a folder/group layer for hierarchical layer organization.",
+                    JSONObject().put("name", prop("string", "Optional group name")),
+                    emptyList()
+                )
+            )
+            put(
+                toolDef(
+                    "set_layer_parent",
+                    "Nests a layer into a group layer or ungroups it to top level (-1).",
+                    JSONObject()
+                        .put("layerIndex", prop("integer", "Layer index to move"))
+                        .put("parentGroupIndex", prop("integer", "Target group layer index, or -1 to ungroup")),
+                    listOf("layerIndex", "parentGroupIndex")
+                )
+            )
+            put(
+                toolDef(
+                    "set_layer_collapsed",
+                    "Collapses or expands a group layer in the timeline tree.",
+                    JSONObject()
+                        .put("layerIndex", prop("integer", "Group layer index"))
+                        .put("collapsed", prop("boolean", "true=collapse, false=expand")),
+                    listOf("layerIndex", "collapsed")
+                )
+            )
+            put(
+                toolDef(
                     "delete_frame",
                     "Deletes an animation frame by index (if more than one frame exists).",
                     JSONObject().put("frameIndex", prop("integer", "Frame index")),
@@ -1081,11 +1171,37 @@ class McpProtocol(
             put(
                 toolDef(
                     "resize_canvas",
-                    "Resizes the sprite canvas to width x height (1..2048).",
+                    "Resizes the sprite canvas to width x height (1..2048) around an anchor (-1=left/top, 0=center, 1=right/bottom).",
                     JSONObject()
                         .put("width", prop("integer", "New canvas width (1..2048)"))
-                        .put("height", prop("integer", "New canvas height (1..2048)")),
+                        .put("height", prop("integer", "New canvas height (1..2048)"))
+                        .put("anchorX", prop("integer", "Horizontal anchor: -1=left, 0=center, 1=right (default -1)"))
+                        .put("anchorY", prop("integer", "Vertical anchor: -1=top, 0=center, 1=bottom (default -1)")),
                     listOf("width", "height")
+                )
+            )
+            put(toolDef("crop_to_selection", "Crops the entire sprite canvas cleanly to the active selection bounds."))
+            put(toolDef("trim_canvas", "Auto-trims fully transparent outer borders across all frames and layers."))
+            put(
+                toolDef(
+                    "move_frame",
+                    "Reorders an animation frame left (-1) or right (+1) while preserving linked cels.",
+                    JSONObject()
+                        .put("frameIndex", prop("integer", "Frame index to move"))
+                        .put("delta", prop("integer", "Offset (-1 left, +1 right, or step count)")),
+                    listOf("frameIndex", "delta")
+                )
+            )
+            put(
+                toolDef(
+                    "copy_cel",
+                    "Copies cel pixels unlinked from (srcFrame, srcLayer) to (dstFrame, dstLayer).",
+                    JSONObject()
+                        .put("srcFrame", prop("integer", "Source frame index"))
+                        .put("srcLayer", prop("integer", "Source layer index"))
+                        .put("dstFrame", prop("integer", "Destination frame index"))
+                        .put("dstLayer", prop("integer", "Destination layer index")),
+                    listOf("srcFrame", "srcLayer", "dstFrame", "dstLayer")
                 )
             )
             put(toolDef("upscale_2x_epx", "Upscales the entire sprite 2x using crisp EPX pixel-art scaling."))
@@ -1117,6 +1233,14 @@ class McpProtocol(
                         .put("index", prop("integer", "Palette index"))
                         .put("color", prop("string", "New hex color #RRGGBB or #RRGGBBAA")),
                     listOf("index", "color")
+                )
+            )
+            put(
+                toolDef(
+                    "extract_palette_from_sprite",
+                    "Extracts unique opaque colors from the sprite into its palette (and remaps indices in Indexed mode).",
+                    JSONObject().put("maxColors", prop("integer", "Max colors to extract (1..256, default 256)")),
+                    emptyList()
                 )
             )
             put(toolDef("undo", "Undoes the most recent edit."))

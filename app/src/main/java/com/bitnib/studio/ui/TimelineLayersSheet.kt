@@ -21,10 +21,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
@@ -34,6 +37,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -60,6 +65,50 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bitnib.studio.engine.LayerInfo
+
+private data class DisplayLayerRow(
+    val layer: LayerInfo,
+    val ancestorHidden: Boolean,
+    val ancestorLocked: Boolean
+)
+
+private fun buildDisplayLayers(layers: List<LayerInfo>): List<DisplayLayerRow> {
+    if (layers.isEmpty()) return emptyList()
+    val out = ArrayList<DisplayLayerRow>(layers.size)
+
+    fun walk(start: Int, end: Int, parentHidden: Boolean, parentLocked: Boolean) {
+        val blocks = ArrayList<Pair<Int, Int>>()
+        var i = start
+        while (i < end) {
+            var blockEnd = i + 1
+            if (layers[i].isGroup) {
+                val gLevel = layers[i].childLevel
+                while (blockEnd < end && layers[blockEnd].childLevel > gLevel) {
+                    blockEnd++
+                }
+            }
+            blocks.add(i to blockEnd)
+            i = blockEnd
+        }
+        for (b in blocks.lastIndex downTo 0) {
+            val (s, e) = blocks[b]
+            val l = layers[s]
+            out.add(DisplayLayerRow(l, parentHidden, parentLocked))
+            if (l.isGroup && !l.collapsed && s + 1 < e) {
+                walk(
+                    start = s + 1,
+                    end = e,
+                    parentHidden = parentHidden || !l.visible,
+                    parentLocked = parentLocked || l.locked
+                )
+            }
+        }
+    }
+
+    walk(0, layers.size, parentHidden = false, parentLocked = false)
+    return out
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +126,7 @@ fun TimelineLayersSheet(
     var renamingLayerIndex by remember { mutableStateOf<Int?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     var showAddTagDialog by remember { mutableStateOf(false) }
+    var showNestMenu by remember { mutableStateOf(false) }
 
     val blendModes = listOf(
         0 to "Normal",
@@ -153,7 +203,7 @@ fun TimelineLayersSheet(
             Spacer(Modifier.height(6.dp))
 
             // Compact Layer x Frame Cel Matrix (pinned left layer controls + synced horizontal frame scroll)
-            val layersTopDown = info.layers.reversed()
+            val displayRows = remember(info.layers) { buildDisplayLayers(info.layers) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -163,7 +213,7 @@ fun TimelineLayersSheet(
                     .padding(6.dp)
             ) {
                 // Pinned Left Column: Header + Layers
-                Column(modifier = Modifier.width(126.dp)) {
+                Column(modifier = Modifier.width(148.dp)) {
                     Box(
                         contentAlignment = Alignment.CenterStart,
                         modifier = Modifier
@@ -178,18 +228,25 @@ fun TimelineLayersSheet(
                             color = StudioColors.TextMuted
                         )
                     }
-                    layersTopDown.forEach { layer ->
+                    displayRows.forEach { row ->
+                        val layer = row.layer
                         val isLayerActive = layer.index == info.activeLayer
+                        val effectiveVis = layer.visible && !row.ancestorHidden
+                        val effectiveLock = layer.locked || row.ancestorLocked
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(34.dp)
                                 .padding(vertical = 1.dp)
+                                .padding(start = (layer.childLevel.coerceAtMost(4) * 8).dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(
-                                    if (isLayerActive) StudioColors.AccentPrimary.copy(alpha = 0.16f)
-                                    else StudioColors.PanelElevated
+                                    when {
+                                        isLayerActive -> StudioColors.AccentPrimary.copy(alpha = 0.16f)
+                                        layer.isGroup -> StudioColors.Panel
+                                        else -> StudioColors.PanelElevated
+                                    }
                                 )
                                 .border(
                                     1.dp,
@@ -199,28 +256,58 @@ fun TimelineLayersSheet(
                                 .clickable { vm.selectLayer(layer.index) }
                                 .padding(horizontal = 4.dp)
                         ) {
+                            if (layer.isGroup) {
+                                Icon(
+                                    imageVector = if (layer.collapsed) {
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight
+                                    } else {
+                                        Icons.Default.KeyboardArrowDown
+                                    },
+                                    contentDescription = if (layer.collapsed) "Expand group" else "Collapse group",
+                                    tint = StudioColors.AccentMcp,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { vm.toggleLayerCollapsed(layer.index) }
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Folder,
+                                    contentDescription = null,
+                                    tint = StudioColors.AccentMcp,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(3.dp))
+                            }
                             Icon(
                                 imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                 contentDescription = "Toggle visibility",
-                                tint = if (layer.visible) StudioColors.TextPrimary else StudioColors.TextMuted,
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clickable { vm.toggleLayerVisibility(layer.index) }
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Icon(
-                                imageVector = if (layer.locked) Icons.Default.Lock else Icons.Default.LockOpen,
-                                contentDescription = "Toggle lock",
-                                tint = if (layer.locked) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                                tint = when {
+                                    effectiveVis -> StudioColors.TextPrimary
+                                    layer.visible && row.ancestorHidden -> StudioColors.TextMuted.copy(alpha = 0.45f)
+                                    else -> StudioColors.TextMuted
+                                },
                                 modifier = Modifier
                                     .size(15.dp)
+                                    .clickable { vm.toggleLayerVisibility(layer.index) }
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Icon(
+                                imageVector = if (effectiveLock) Icons.Default.Lock else Icons.Default.LockOpen,
+                                contentDescription = "Toggle lock",
+                                tint = when {
+                                    layer.locked -> StudioColors.AccentPrimary
+                                    row.ancestorLocked -> StudioColors.AccentPrimary.copy(alpha = 0.45f)
+                                    else -> StudioColors.TextMuted
+                                },
+                                modifier = Modifier
+                                    .size(14.dp)
                                     .clickable { vm.toggleLayerLocked(layer.index) }
                             )
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(3.dp))
                             Text(
                                 text = layer.name,
                                 fontSize = 11.sp,
-                                fontWeight = if (isLayerActive) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (isLayerActive || layer.isGroup) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isLayerActive) StudioColors.TextPrimary else StudioColors.TextMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -265,7 +352,8 @@ fun TimelineLayersSheet(
                     }
 
                     // Layer x Frame Cells
-                    layersTopDown.forEach { layer ->
+                    displayRows.forEach { row ->
+                        val layer = row.layer
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -284,6 +372,11 @@ fun TimelineLayersSheet(
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(
                                             when {
+                                                layer.isGroup -> if (isActiveCell) {
+                                                    StudioColors.AccentMcp.copy(alpha = 0.16f)
+                                                } else {
+                                                    StudioColors.Panel
+                                                }
                                                 isActiveCell -> StudioColors.AccentPrimary.copy(alpha = 0.24f)
                                                 isLinked -> StudioColors.AccentMcp.copy(alpha = 0.14f)
                                                 else -> StudioColors.PanelElevated
@@ -292,6 +385,11 @@ fun TimelineLayersSheet(
                                         .border(
                                             width = if (isActiveCell) 1.5.dp else 1.dp,
                                             color = when {
+                                                layer.isGroup -> if (isActiveCell) {
+                                                    StudioColors.AccentMcp
+                                                } else {
+                                                    StudioColors.Border.copy(alpha = 0.5f)
+                                                }
                                                 isActiveCell -> StudioColors.AccentPrimary
                                                 isLinked -> StudioColors.AccentMcp.copy(alpha = 0.7f)
                                                 else -> StudioColors.Border
@@ -301,6 +399,12 @@ fun TimelineLayersSheet(
                                         .clickable { vm.selectLayerFrame(layer.index, frame.index) }
                                 ) {
                                     when {
+                                        layer.isGroup -> Box(
+                                            modifier = Modifier
+                                                .width(12.dp)
+                                                .height(2.dp)
+                                                .background(StudioColors.AccentMcp.copy(alpha = 0.45f))
+                                        )
                                         isLinked -> Icon(
                                             imageVector = Icons.Default.Link,
                                             contentDescription = "Linked cel",
@@ -335,7 +439,7 @@ fun TimelineLayersSheet(
             // Active Cel Action Row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -344,18 +448,33 @@ fun TimelineLayersSheet(
                     fontWeight = FontWeight.Medium,
                     color = StudioColors.TextMuted
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    QuickTogglePill("Clear", false) {
-                        vm.clearCel(info.activeFrame, info.activeLayer)
-                    }
-                    if (info.activeFrame > 0 && (activeCel?.linkedFrame ?: -1) < 0) {
-                        QuickTogglePill("Link Prev", false) {
-                            vm.linkCel(info.activeFrame - 1, info.activeFrame, info.activeLayer)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    if (activeLayerObj?.isGroup != true) {
+                        QuickTogglePill("Copy Cel", false) {
+                            vm.copyCel(info.activeFrame, info.activeLayer)
                         }
-                    }
-                    if ((activeCel?.linkedFrame ?: -1) >= 0) {
-                        QuickTogglePill("Unlink", true) {
-                            vm.unlinkCel(info.activeFrame, info.activeLayer)
+                        if (vm.hasCopiedCel) {
+                            QuickTogglePill("Paste Cel", true) {
+                                vm.pasteCel(info.activeFrame, info.activeLayer)
+                            }
+                        }
+                        QuickTogglePill("Clear", false) {
+                            vm.clearCel(info.activeFrame, info.activeLayer)
+                        }
+                        if (info.activeFrame > 0 && (activeCel?.linkedFrame ?: -1) < 0) {
+                            QuickTogglePill("Link Prev", false) {
+                                vm.linkCel(info.activeFrame - 1, info.activeFrame, info.activeLayer)
+                            }
+                        }
+                        if ((activeCel?.linkedFrame ?: -1) >= 0) {
+                            QuickTogglePill("Unlink", true) {
+                                vm.unlinkCel(info.activeFrame, info.activeLayer)
+                            }
                         }
                     }
                     if (info.frameCount > 1) {
@@ -366,20 +485,37 @@ fun TimelineLayersSheet(
                 }
             }
 
-            // Frame Duration + Tags Header
+            // Frame Duration + Reorder + Tags Header
             if (activeFrameObj != null) {
                 Spacer(Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "F${activeFrameObj.index + 1} Duration: ${activeFrameObj.durationMs}ms",
+                        "F${activeFrameObj.index + 1}: ${activeFrameObj.durationMs}ms",
                         fontSize = 12.sp,
                         color = StudioColors.TextMuted
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        if (info.frameCount > 1) {
+                            if (activeFrameObj.index > 0) {
+                                QuickTogglePill("← Move", false) {
+                                    vm.moveFrame(activeFrameObj.index, -1)
+                                }
+                            }
+                            if (activeFrameObj.index < info.frameCount - 1) {
+                                QuickTogglePill("Move →", false) {
+                                    vm.moveFrame(activeFrameObj.index, +1)
+                                }
+                            }
+                        }
                         QuickTogglePill("-20ms", false) {
                             vm.setFrameDuration(activeFrameObj.index, (activeFrameObj.durationMs - 20).coerceAtLeast(20))
                         }
@@ -447,24 +583,47 @@ fun TimelineLayersSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    activeLayerObj?.let { "Layer: ${it.name}" } ?: "Layers (${info.layerCount})",
+                    activeLayerObj?.let {
+                        if (it.isGroup) "Group: ${it.name}" else "Layer: ${it.name}"
+                    } ?: "Layers (${info.layerCount})",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedButton(onClick = { vm.addLayer() }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                OutlinedButton(onClick = { vm.addGroupLayer() }) {
+                    Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Layer", fontSize = 12.sp)
+                    Text("+ Group", fontSize = 11.sp)
+                }
+                OutlinedButton(onClick = { vm.addLayer() }) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Layer", fontSize = 11.sp)
                 }
             }
 
             if (activeLayerObj != null) {
+                val activeSubEnd = remember(info.layers, activeLayerObj.index) {
+                    if (!activeLayerObj.isGroup) activeLayerObj.index + 1
+                    else {
+                        var e = activeLayerObj.index + 1
+                        while (e < info.layers.size && info.layers[e].childLevel > activeLayerObj.childLevel) {
+                            e++
+                        }
+                        e
+                    }
+                }
+                val nestableGroups = remember(info.layers, activeLayerObj.index, activeSubEnd) {
+                    info.layers.filter { g ->
+                        g.isGroup && (g.index < activeLayerObj.index || g.index >= activeSubEnd)
+                    }
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(
                         "Opacity ${((activeLayerObj.opacity / 255f) * 100).toInt()}%",
@@ -504,11 +663,49 @@ fun TimelineLayersSheet(
                             vm.toggleLayerLocked(activeLayerObj.index)
                         }
                     }
+                    if (nestableGroups.isNotEmpty()) {
+                        item {
+                            Box {
+                                QuickTogglePill("Nest", false) {
+                                    if (nestableGroups.size == 1) {
+                                        vm.setLayerParent(activeLayerObj.index, nestableGroups[0].index)
+                                    } else {
+                                        showNestMenu = true
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = showNestMenu,
+                                    onDismissRequest = { showNestMenu = false }
+                                ) {
+                                    nestableGroups.forEach { grp ->
+                                        DropdownMenuItem(
+                                            text = { Text("Into ${grp.name}") },
+                                            onClick = {
+                                                showNestMenu = false
+                                                vm.setLayerParent(activeLayerObj.index, grp.index)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (activeLayerObj.childLevel > 0) {
+                        item {
+                            QuickTogglePill("Ungroup", false) {
+                                vm.setLayerParent(activeLayerObj.index, -1)
+                            }
+                        }
+                    }
                     item { QuickTogglePill("Up ↑", false) { vm.moveLayer(activeLayerObj.index, +1) } }
                     item { QuickTogglePill("Down ↓", false) { vm.moveLayer(activeLayerObj.index, -1) } }
-                    item { QuickTogglePill("Dup", false) { vm.duplicateLayer(activeLayerObj.index) } }
-                    if (activeLayerObj.index > 0 && info.layerCount > 1) {
-                        item { QuickTogglePill("Merge ↓", false) { vm.mergeLayerDown(activeLayerObj.index) } }
+                    if (!activeLayerObj.isGroup) {
+                        item { QuickTogglePill("Dup", false) { vm.duplicateLayer(activeLayerObj.index) } }
+                        if (activeLayerObj.index > 0 && info.layerCount > 1 &&
+                            !info.layers[activeLayerObj.index - 1].isGroup
+                        ) {
+                            item { QuickTogglePill("Merge ↓", false) { vm.mergeLayerDown(activeLayerObj.index) } }
+                        }
                     }
                     if (info.layerCount > 1) {
                         item {

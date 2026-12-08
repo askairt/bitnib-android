@@ -18,19 +18,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -117,6 +124,8 @@ fun ColorPickerSheet(
     }
 
     val isIndexed = vm.spriteInfo.colorMode.equals("indexed", ignoreCase = true)
+    var showSavePaletteDialog by remember { mutableStateOf(false) }
+    var savePaletteName by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -317,6 +326,23 @@ fun ColorPickerSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.horizontalScroll(rememberScrollState())
             ) {
+                vm.customPalettes.forEach { custom ->
+                    OutlinedButton(onClick = {
+                        vm.applyPalettePreset(custom.colorsArgb)
+                        vm.showStatus("Loaded preset '${custom.name}'")
+                    }) {
+                        Text(custom.name, fontSize = 12.sp)
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Delete preset ${custom.name}",
+                            tint = StudioColors.TextMuted,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clickable { vm.deleteCustomPalettePreset(custom.name) }
+                        )
+                    }
+                }
                 PalettePresets.all.forEach { preset ->
                     OutlinedButton(onClick = {
                         vm.applyPalettePreset(preset.colorsArgb)
@@ -324,6 +350,24 @@ fun ColorPickerSheet(
                     }) {
                         Text(preset.name, fontSize = 12.sp)
                     }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { vm.extractPaletteFromSprite() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Extract from Sprite", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        savePaletteName = ""
+                        showSavePaletteDialog = true
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Save Preset", fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -343,6 +387,37 @@ fun ColorPickerSheet(
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (showSavePaletteDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavePaletteDialog = false },
+            containerColor = StudioColors.Panel,
+            title = { Text("Save Palette Preset") },
+            text = {
+                OutlinedTextField(
+                    value = savePaletteName,
+                    onValueChange = { savePaletteName = it },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val draft = savePaletteName.trim()
+                    if (draft.isNotEmpty()) {
+                        vm.saveCurrentPalettePreset(draft)
+                        showSavePaletteDialog = false
+                    }
+                }) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSavePaletteDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

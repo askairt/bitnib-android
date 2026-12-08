@@ -197,7 +197,14 @@ bool lassoSelectCmd(const SpriteDocument& doc,
 bool moveLayerCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex, int delta);
 int duplicateLayerCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex);
 bool mergeLayerDownCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex);
-bool resizeCanvasCmd(SpriteDocument& doc, UndoManager& undo, int newW, int newH);
+bool resizeCanvasCmd(SpriteDocument& doc,
+                     UndoManager& undo,
+                     int newW,
+                     int newH,
+                     int anchorX = -1,
+                     int anchorY = -1);
+bool cropToSelectionCmd(SpriteDocument& doc, UndoManager& undo, SelectionRect& sel);
+bool trimCanvasCmd(SpriteDocument& doc, UndoManager& undo);
 bool upscale2xEpxCmd(SpriteDocument& doc, UndoManager& undo);
 
 bool isActiveLayerLocked(const SpriteDocument& doc);
@@ -211,5 +218,68 @@ int replaceColorCmd(SpriteDocument& doc, UndoManager& undo,
                     uint32_t fromAbgr, uint32_t toAbgr,
                     bool allFrames, bool allLayers);
 bool updatePaletteEntryCmd(SpriteDocument& doc, UndoManager& undo, int index, uint32_t newAbgr);
+
+// Floating selection drag-to-move (non-destructive lift, live drag, single-undo commit)
+bool isPointInSelection(const SelectionRect& sel, int x, int y);
+bool beginSelectionDragCmd(const SpriteDocument& doc,
+                           SelectionRect& sel,
+                           FloatingSelection& floating);
+void dragSelectionByCmd(SelectionRect& sel,
+                        FloatingSelection& floating,
+                        int dx,
+                        int dy);
+bool commitFloatingSelectionCmd(SpriteDocument& doc,
+                                UndoManager& undo,
+                                FloatingSelection& floating);
+void deleteFloatingSelectionCmd(SpriteDocument& doc,
+                                UndoManager& undo,
+                                FloatingSelection& floating);
+bool rotateFloatingSelectionCmd(const SpriteDocument& doc,
+                                SelectionRect& sel,
+                                FloatingSelection& floating,
+                                float angleDegrees);
+bool flipFloatingSelectionCmd(const SpriteDocument& doc,
+                              SelectionRect& sel,
+                              FloatingSelection& floating,
+                              bool horizontal);
+int promoteFloatingSelectionToNewLayerCmd(SpriteDocument& doc,
+                                          UndoManager& undo,
+                                          SelectionRect& sel,
+                                          FloatingSelection& floating);
+
+// Hierarchical layer groups (Aseprite 0x2004 folder/childLevel/collapsed semantics)
+int layerSubtreeEnd(const SpriteDocument& doc, int layerIndex);
+bool isLayerEffectivelyLocked(const SpriteDocument& doc, int layerIndex);
+int addGroupLayerCmd(SpriteDocument& doc, UndoManager& undo, const std::string& name);
+bool setLayerCollapsedCmd(SpriteDocument& doc, int layerIndex, bool collapsed);
+bool setLayerParentCmd(SpriteDocument& doc,
+                       UndoManager& undo,
+                       int layerIndex,
+                       int parentGroupIndex);
+
+// Phase 3: Frame reorder & unlinked cel copy/paste
+struct CelClipboard {
+    bool hasData = false;
+    ColorMode colorMode = ColorMode::RGBA;
+    Cel cel;
+    std::vector<uint32_t> resolvedRgba;
+};
+
+bool moveFrameCmd(SpriteDocument& doc, UndoManager& undo, int frameIndex, int delta);
+bool copyCelCmd(const SpriteDocument& doc, int frameIndex, int layerIndex, CelClipboard& clip);
+bool pasteCelCmd(SpriteDocument& doc,
+                 UndoManager& undo,
+                 int frameIndex,
+                 int layerIndex,
+                 const CelClipboard& clip);
+bool copyCelToCmd(SpriteDocument& doc,
+                  UndoManager& undo,
+                  int srcFrame,
+                  int srcLayer,
+                  int dstFrame,
+                  int dstLayer);
+
+// Phase 4: Palette extraction from sprite
+int extractPaletteFromSpriteCmd(SpriteDocument& doc, UndoManager& undo, int maxColors = 256);
 
 } // namespace pf

@@ -113,19 +113,50 @@ class McpProtocolTest {
         override fun moveLayer(layerIndex: Int, delta: Int): Boolean = true
         override fun duplicateLayer(layerIndex: Int): Int = 1
         override fun mergeLayerDown(layerIndex: Int): Boolean = true
-        override fun resizeCanvas(newW: Int, newH: Int): Boolean = true
+        override fun resizeCanvas(newW: Int, newH: Int, anchorX: Int, anchorY: Int): Boolean {
+            lastResizeAnchor = anchorX to anchorY
+            return true
+        }
+        override fun cropToSelection(): Boolean {
+            cropCalls++
+            return true
+        }
+        override fun trimCanvas(): Boolean {
+            trimCalls++
+            return true
+        }
         override fun upscale2xEpx(): Boolean = true
         override fun clearCel(frameIndex: Int, layerIndex: Int): Boolean {
             clearCelCalls++
             return true
         }
         override fun unlinkCel(frameIndex: Int, layerIndex: Int): Boolean = true
+        override fun moveFrame(frameIndex: Int, delta: Int): Boolean {
+            lastMoveFrame = frameIndex to delta
+            return true
+        }
+        override fun copyCelTo(srcFrame: Int, srcLayer: Int, dstFrame: Int, dstLayer: Int): Boolean {
+            copyCelCalls++
+            return true
+        }
         override fun renameLayer(layerIndex: Int, name: String): Boolean {
             renamedTo = name
             return true
         }
         override fun setLayerLocked(layerIndex: Int, locked: Boolean): Boolean {
             lastLocked = locked
+            return true
+        }
+        override fun addGroupLayer(name: String): Int {
+            addedGroupName = name
+            return 1
+        }
+        override fun setLayerParent(layerIndex: Int, parentGroupIndex: Int): Boolean {
+            lastParentGroup = parentGroupIndex
+            return true
+        }
+        override fun setLayerCollapsed(layerIndex: Int, collapsed: Boolean): Boolean {
+            lastCollapsed = collapsed
             return true
         }
         override fun convertColorMode(colorMode: Int): Boolean {
@@ -137,12 +168,25 @@ class McpProtocolTest {
             updatedPaletteIdx = index
             return true
         }
+        override fun extractPaletteFromSprite(maxColors: Int): Int {
+            extractedMaxColors = maxColors
+            return 12
+        }
 
         var clearCelCalls = 0
+        var lastResizeAnchor: Pair<Int, Int>? = null
+        var cropCalls = 0
+        var trimCalls = 0
+        var lastMoveFrame: Pair<Int, Int>? = null
+        var copyCelCalls = 0
         var renamedTo: String? = null
         var lastLocked: Boolean? = null
+        var addedGroupName: String? = null
+        var lastParentGroup: Int? = null
+        var lastCollapsed: Boolean? = null
         var lastColorMode: Int? = null
         var updatedPaletteIdx: Int? = null
+        var extractedMaxColors: Int? = null
 
         override fun undo(): Boolean {
             undoCalls++
@@ -216,15 +260,23 @@ class McpProtocolTest {
             "clear_cel",
             "unlink_cel",
             "resize_canvas",
+            "crop_to_selection",
+            "trim_canvas",
             "upscale_2x_epx",
             "convert_color_mode",
             "replace_color",
-            "update_palette_entry"
+            "update_palette_entry",
+            "add_group_layer",
+            "set_layer_parent",
+            "set_layer_collapsed",
+            "move_frame",
+            "copy_cel",
+            "extract_palette_from_sprite"
         )
         expectedNewTools.forEach { toolName ->
             assertTrue("Missing tool $toolName", names.contains(toolName))
         }
-        assertEquals(42, names.size)
+        assertEquals(50, names.size)
     }
 
     @Test
@@ -337,5 +389,59 @@ class McpProtocolTest {
         )!!
         assertFalse(JSONObject(palUpdReply).getJSONObject("result").getBoolean("isError"))
         assertEquals(2, target.updatedPaletteIdx)
+
+        val addGrpReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"add_group_layer","arguments":{"name":"Character"}}}"""
+        )!!
+        assertFalse(JSONObject(addGrpReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals("Character", target.addedGroupName)
+
+        val setParentReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"set_layer_parent","arguments":{"layerIndex":0,"parentGroupIndex":1}}}"""
+        )!!
+        assertFalse(JSONObject(setParentReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(1, target.lastParentGroup)
+
+        val collapseReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"set_layer_collapsed","arguments":{"layerIndex":1,"collapsed":true}}}"""
+        )!!
+        assertFalse(JSONObject(collapseReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(true, target.lastCollapsed)
+
+        val resizeAnchorReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"resize_canvas","arguments":{"width":64,"height":64,"anchorX":0,"anchorY":1}}}"""
+        )!!
+        assertFalse(JSONObject(resizeAnchorReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(0 to 1, target.lastResizeAnchor)
+
+        val cropReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"crop_to_selection","arguments":{}}}"""
+        )!!
+        assertFalse(JSONObject(cropReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(1, target.cropCalls)
+
+        val trimReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"trim_canvas","arguments":{}}}"""
+        )!!
+        assertFalse(JSONObject(trimReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(1, target.trimCalls)
+
+        val moveFrameReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"move_frame","arguments":{"frameIndex":1,"delta":-1}}}"""
+        )!!
+        assertFalse(JSONObject(moveFrameReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(1 to -1, target.lastMoveFrame)
+
+        val copyCelReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"copy_cel","arguments":{"srcFrame":0,"srcLayer":0,"dstFrame":1,"dstLayer":0}}}"""
+        )!!
+        assertFalse(JSONObject(copyCelReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(1, target.copyCelCalls)
+
+        val extractPalReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":28,"method":"tools/call","params":{"name":"extract_palette_from_sprite","arguments":{"maxColors":32}}}"""
+        )!!
+        assertFalse(JSONObject(extractPalReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(32, target.extractedMaxColors)
     }
 }

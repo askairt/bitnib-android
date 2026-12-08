@@ -250,6 +250,7 @@ std::string SpriteDocument::toInfoJson() const {
     for (size_t i = 0; i < layers.size(); ++i) {
         if (i > 0) os << ",";
         bool locked = (layers[i].flags & 2) == 0;
+        bool collapsed = (layers[i].flags & 32) != 0;
         os << "{\"index\":" << i
            << ",\"name\":\"" << escapeJson(layers[i].name) << "\""
            << ",\"visible\":" << (layers[i].visible ? "true" : "false")
@@ -257,6 +258,7 @@ std::string SpriteDocument::toInfoJson() const {
            << ",\"blendMode\":" << static_cast<int>(layers[i].blendMode)
            << ",\"isGroup\":" << (layers[i].isGroup ? "true" : "false")
            << ",\"locked\":" << (locked ? "true" : "false")
+           << ",\"collapsed\":" << (collapsed ? "true" : "false")
            << ",\"childLevel\":" << layers[i].childLevel
            << "}";
     }

@@ -19,6 +19,7 @@ import com.bitnib.studio.mcp.McpBridgeState
 import com.bitnib.studio.mcp.McpLogEntry
 import com.bitnib.studio.storage.AutosaveManager
 import com.bitnib.studio.storage.PaletteCodec
+import com.bitnib.studio.storage.SavedPalette
 import com.bitnib.studio.storage.StorageExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,9 +87,16 @@ class StudioViewModel {
     var statusMessage by mutableStateOf<String?>(null)
         private set
 
+    var hasCopiedCel by mutableStateOf(false)
+        private set
+
+    var customPalettes by mutableStateOf<List<SavedPalette>>(emptyList())
+        private set
+
     var syncTreeUri by mutableStateOf<Uri?>(null)
         private set
 
+    private var appContext: Context? = null
     private var playJob: Job? = null
     private var autosaveJob: Job? = null
 
@@ -114,6 +122,8 @@ class StudioViewModel {
     fun attachAutosave(context: Context) {
         if (autosaveJob != null) return
         val appCtx = context.applicationContext
+        appContext = appCtx
+        customPalettes = PaletteCodec.loadCustomPalettes(appCtx)
         AutosaveManager.restoreAutosaveIfPresent(appCtx, NativeEngine)
         refreshSpriteState()
         autosaveJob = scope.launch(Dispatchers.IO) {
@@ -267,6 +277,30 @@ class StudioViewModel {
         return PaletteCodec.encodeGpl(name, colors)
     }
 
+    fun extractPaletteFromSprite(maxColors: Int = 256) {
+        val count = NativeEngine.extractPaletteFromSprite(maxColors)
+        statusMessage = if (count > 0) {
+            "Extracted $count colors from sprite"
+        } else {
+            "No opaque pixels found to extract"
+        }
+    }
+
+    fun saveCurrentPalettePreset(name: String) {
+        val ctx = appContext ?: return
+        val colors = spriteInfo.paletteHex.map { parseHexToArgbInt(it) }.toIntArray()
+        val clean = name.trim()
+        if (clean.isEmpty() || colors.isEmpty()) return
+        customPalettes = PaletteCodec.saveCustomPalette(ctx, clean, colors)
+        statusMessage = "Saved preset '$clean'"
+    }
+
+    fun deleteCustomPalettePreset(name: String) {
+        val ctx = appContext ?: return
+        customPalettes = PaletteCodec.deleteCustomPalette(ctx, name)
+        statusMessage = "Deleted preset '$name'"
+    }
+
     fun flipSelection(horizontal: Boolean) {
         NativeEngine.flipSelection(horizontal)
     }
@@ -303,6 +337,13 @@ class StudioViewModel {
         NativeEngine.clearSelection()
     }
 
+    fun promoteSelectionToLayer() {
+        val idx = NativeEngine.promoteSelectionToLayer()
+        if (idx >= 0) {
+            statusMessage = "Moved selection to new layer"
+        }
+    }
+
     fun updateHover(x: Int, y: Int) {
         hoverX = x
         hoverY = y
@@ -319,6 +360,7 @@ class StudioViewModel {
     fun newSprite(width: Int, height: Int, indexed: Boolean) {
         stopPlayback()
         activeTagIndex = null
+        hasCopiedCel = false
         NativeEngine.newSprite(width, height, if (indexed) 1 else 0)
         statusMessage = "New ${width}x${height} sprite"
     }
@@ -335,6 +377,22 @@ class StudioViewModel {
 
     fun addLayer() {
         NativeEngine.addLayer("")
+    }
+
+    fun addGroupLayer(name: String = "") {
+        NativeEngine.addGroupLayer(name)
+        statusMessage = "Added layer group"
+    }
+
+    fun setLayerParent(layerIndex: Int, parentGroupIndex: Int) {
+        if (NativeEngine.setLayerParent(layerIndex, parentGroupIndex)) {
+            statusMessage = if (parentGroupIndex >= 0) "Moved into group" else "Ungrouped layer"
+        }
+    }
+
+    fun toggleLayerCollapsed(layerIndex: Int) {
+        val cur = spriteInfo.layers.getOrNull(layerIndex)?.collapsed ?: false
+        NativeEngine.setLayerCollapsed(layerIndex, !cur)
     }
 
     fun removeLayer(index: Int) {
@@ -372,9 +430,25 @@ class StudioViewModel {
         }
     }
 
-    fun resizeCanvas(newW: Int, newH: Int) {
-        if (NativeEngine.resizeCanvas(newW, newH)) {
+    fun resizeCanvas(newW: Int, newH: Int, anchorX: Int = 0, anchorY: Int = 0) {
+        if (NativeEngine.resizeCanvas(newW, newH, anchorX, anchorY)) {
             statusMessage = "Resized canvas to ${newW}×${newH}"
+        }
+    }
+
+    fun cropToSelection() {
+        if (NativeEngine.cropToSelection()) {
+            val info = NativeEngine.getSpriteInfo()
+            statusMessage = "Cropped canvas to ${info.width}×${info.height}"
+        }
+    }
+
+    fun trimCanvas() {
+        if (NativeEngine.trimCanvas()) {
+            val info = NativeEngine.getSpriteInfo()
+            statusMessage = "Trimmed canvas to ${info.width}×${info.height}"
+        } else {
+            statusMessage = "Canvas already trimmed"
         }
     }
 
@@ -393,6 +467,25 @@ class StudioViewModel {
 
     fun deleteFrame(index: Int) {
         NativeEngine.deleteFrame(index)
+    }
+
+    fun moveFrame(index: Int, delta: Int) {
+        if (NativeEngine.moveFrame(index, delta)) {
+            statusMessage = if (delta < 0) "Moved frame left" else "Moved frame right"
+        }
+    }
+
+    fun copyCel(frameIndex: Int, layerIndex: Int) {
+        if (NativeEngine.copyCel(frameIndex, layerIndex)) {
+            hasCopiedCel = NativeEngine.hasCopiedCel()
+            statusMessage = "Copied cel L${layerIndex + 1}·F${frameIndex + 1}"
+        }
+    }
+
+    fun pasteCel(frameIndex: Int, layerIndex: Int) {
+        if (NativeEngine.pasteCel(frameIndex, layerIndex)) {
+            statusMessage = "Pasted cel to L${layerIndex + 1}·F${frameIndex + 1}"
+        }
     }
 
     fun setFrameDuration(index: Int, durationMs: Int) {

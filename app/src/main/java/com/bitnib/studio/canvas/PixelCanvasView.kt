@@ -65,7 +65,15 @@ class PixelCanvasView(
     @Volatile
     var config: CanvasConfig = CanvasConfig()
         set(value) {
+            val prevTool = field.tool
             field = value
+            if (prevTool != value.tool &&
+                value.tool != CanvasTool.SELECT &&
+                value.tool != CanvasTool.WAND &&
+                value.tool != CanvasTool.LASSO
+            ) {
+                NativeEngine.commitFloatingSelection()
+            }
             requestSyncAndRender()
         }
 
@@ -133,6 +141,9 @@ class PixelCanvasView(
     private var lastPinchMidX = 0f
     private var lastPinchMidY = 0f
     private var isStrokeActive = false
+    private var isDraggingSelection = false
+    private var dragLastX = 0
+    private var dragLastY = 0
     private var virtualCursorPressing = false
     private var activeVirtualTool: CanvasTool? = null
     private var virtualAccumX = 0f
@@ -294,6 +305,7 @@ class PixelCanvasView(
                     NativeEngine.endStroke()
                     isStrokeActive = false
                 }
+                isDraggingSelection = false
                 shapeStartX = null
                 shapeStartY = null
                 synchronized(lassoPoints) { lassoPoints.clear() }
@@ -436,19 +448,46 @@ class PixelCanvasView(
             CanvasTool.BUCKET -> {
                 NativeEngine.floodFill(px, py, c.colorArgb, contiguous = true, tiled = c.tiled)
             }
-            CanvasTool.LINE, CanvasTool.RECT, CanvasTool.ELLIPSE, CanvasTool.SELECT -> {
+            CanvasTool.LINE, CanvasTool.RECT, CanvasTool.ELLIPSE -> {
                 shapeStartX = px
                 shapeStartY = py
                 shapeEndX = px
                 shapeEndY = py
             }
+            CanvasTool.SELECT -> {
+                if (NativeEngine.isPointInSelection(px, py) && NativeEngine.beginSelectionDrag()) {
+                    isDraggingSelection = true
+                    dragLastX = px
+                    dragLastY = py
+                } else {
+                    NativeEngine.commitFloatingSelection()
+                    shapeStartX = px
+                    shapeStartY = py
+                    shapeEndX = px
+                    shapeEndY = py
+                }
+            }
             CanvasTool.WAND -> {
-                NativeEngine.magicWandSelect(px, py, contiguous = true)
+                if (NativeEngine.isPointInSelection(px, py) && NativeEngine.beginSelectionDrag()) {
+                    isDraggingSelection = true
+                    dragLastX = px
+                    dragLastY = py
+                } else {
+                    NativeEngine.commitFloatingSelection()
+                    NativeEngine.magicWandSelect(px, py, contiguous = true)
+                }
             }
             CanvasTool.LASSO -> {
-                synchronized(lassoPoints) {
-                    lassoPoints.clear()
-                    lassoPoints.add(px to py)
+                if (NativeEngine.isPointInSelection(px, py) && NativeEngine.beginSelectionDrag()) {
+                    isDraggingSelection = true
+                    dragLastX = px
+                    dragLastY = py
+                } else {
+                    NativeEngine.commitFloatingSelection()
+                    synchronized(lassoPoints) {
+                        lassoPoints.clear()
+                        lassoPoints.add(px to py)
+                    }
                 }
             }
             CanvasTool.STAMP -> {
@@ -459,6 +498,17 @@ class PixelCanvasView(
     }
 
     private fun moveToolAt(px: Int, py: Int, tool: CanvasTool) {
+        if (isDraggingSelection) {
+            val dx = px - dragLastX
+            val dy = py - dragLastY
+            if (dx != 0 || dy != 0) {
+                NativeEngine.dragSelectionBy(dx, dy)
+                dragLastX = px
+                dragLastY = py
+            }
+            requestRender()
+            return
+        }
         when (tool) {
             CanvasTool.PENCIL, CanvasTool.ERASER, CanvasTool.SHADING, CanvasTool.DITHER -> {
                 if (isStrokeActive) NativeEngine.moveStroke(px, py)
@@ -485,6 +535,16 @@ class PixelCanvasView(
     }
 
     private fun endToolAt(px: Int, py: Int, tool: CanvasTool) {
+        if (isDraggingSelection) {
+            val dx = px - dragLastX
+            val dy = py - dragLastY
+            if (dx != 0 || dy != 0) {
+                NativeEngine.dragSelectionBy(dx, dy)
+            }
+            isDraggingSelection = false
+            requestRender()
+            return
+        }
         val c = config
         val opts = com.bitnib.studio.engine.DrawOptions(
             brushSize = c.brushSize,

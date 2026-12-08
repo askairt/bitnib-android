@@ -11,7 +11,9 @@ data class LayerInfo(
     val opacity: Int,
     val blendMode: Int,
     val isGroup: Boolean,
-    val locked: Boolean = false
+    val locked: Boolean = false,
+    val childLevel: Int = 0,
+    val collapsed: Boolean = false
 )
 
 data class CelInfo(
@@ -152,17 +154,25 @@ interface SpriteCommandTarget {
     fun moveLayer(layerIndex: Int, delta: Int): Boolean
     fun duplicateLayer(layerIndex: Int): Int
     fun mergeLayerDown(layerIndex: Int): Boolean
-    fun resizeCanvas(newW: Int, newH: Int): Boolean
+    fun resizeCanvas(newW: Int, newH: Int, anchorX: Int = -1, anchorY: Int = -1): Boolean
+    fun cropToSelection(): Boolean
+    fun trimCanvas(): Boolean
     fun upscale2xEpx(): Boolean
 
     fun clearCel(frameIndex: Int, layerIndex: Int): Boolean
     fun unlinkCel(frameIndex: Int, layerIndex: Int): Boolean
+    fun moveFrame(frameIndex: Int, delta: Int): Boolean
+    fun copyCelTo(srcFrame: Int, srcLayer: Int, dstFrame: Int, dstLayer: Int): Boolean
     fun renameLayer(layerIndex: Int, name: String): Boolean
     fun setLayerLocked(layerIndex: Int, locked: Boolean): Boolean
+    fun addGroupLayer(name: String = ""): Int
+    fun setLayerParent(layerIndex: Int, parentGroupIndex: Int): Boolean
+    fun setLayerCollapsed(layerIndex: Int, collapsed: Boolean): Boolean
 
     fun convertColorMode(colorMode: Int): Boolean
     fun replaceColor(fromArgb: Int, toArgb: Int, allFrames: Boolean = false, allLayers: Boolean = false): Int
     fun updatePaletteEntry(index: Int, argbColor: Int): Boolean
+    fun extractPaletteFromSprite(maxColors: Int = 256): Int
 
     fun undo(): Boolean
     fun redo(): Boolean
@@ -187,7 +197,9 @@ fun parseSpriteInfoJson(jsonStr: String): SpriteInfo {
                     opacity = o.optInt("opacity", 255),
                     blendMode = o.optInt("blendMode", 0),
                     isGroup = o.optBoolean("isGroup", false),
-                    locked = o.optBoolean("locked", false)
+                    locked = o.optBoolean("locked", false),
+                    childLevel = o.optInt("childLevel", 0),
+                    collapsed = o.optBoolean("collapsed", false)
                 )
             )
         }

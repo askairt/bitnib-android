@@ -2,6 +2,28 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.6.0] - 2026-12-08 (Floating Selection, Layer Groups, Anchor Resize/Crop/Trim, Frame Reorder, Palette Extraction & Manual)
+
+### Added
+- **Non-Destructive Floating Selection & `+ Layer` Promotion**:
+  - Added C++ `FloatingSelection` lifecycle (`document.h`, `compositor.cpp`, `tools.cpp`) so dragging inside **Marquee (`SELECT`)**, **Magic Wand (`WAND`)**, or **Lasso (`LASSO`)**, using **FlipH / FlipV**, or running **RotSprite `Rot45°`** slides and transforms pixels in a floating overlay without overwriting underlying pixels until committed.
+  - Added **`+ Layer`** in `SelectionActionBar` (`promoteFloatingSelectionToNewLayerCmd`) to promote moved/rotated pixels onto a brand-new layer directly above the active layer in 1 Undo step (alongside **`Done`** merge and 2-finger Undo cancel).
+  - Moved `← → ↑ ↓` selection nudge arrows out of `SelectionActionBar` to focus the toolbar on `Copy`, `Paste`, `Del`, `FlipH`, `FlipV`, `Rot45°`, `Crop`, `Brush`, `+ Layer`, and `Done`: Smart Cursor mode reuses the existing cursor `ArrowNudgePad` via a **`CURSOR` / `MOVE SEL`** toggle pill, while Direct Touch shows a compact floating `MOVE` pad.
+- **Phase 1 — Layer Groups & Hierarchical Timeline**:
+  - Added `addGroupLayerCmd`, `setLayerParentCmd`, `setLayerCollapsedCmd`, `isLayerEffectivelyLocked` (ancestor lock inheritance & group draw guard), and `"collapsed"` (`flags & 32`) serialization.
+  - Upgraded `TimelineLayersSheet` to render nested collapsible folder trees (`+ Group`, `Nest`, `Ungroup`, chevron expand/collapse, inherited visibility/lock icons, and folder-strip matrix cells).
+- **Phase 2 — 9-Point Anchor Resize, Crop to Selection & Auto-Trim**:
+  - Updated `resizeCanvasCmd` with 9-point `anchorX`/`anchorY` (`↖ ↑ ↗ / ← • → / ↙ ↓ ↘`), and added `cropToSelectionCmd` (**`Crop`** pill in `SelectionActionBar`) and `trimCanvasCmd` (**`Trim Transparent Borders`** in the `⋮` menu).
+- **Phase 3 — Frame Reorder & Unlinked Cel Copy/Paste**:
+  - Added `moveFrameCmd` (`← Move` / `Move →` in `TimelineLayersSheet`) with linked-cel normalization so the earliest frame always retains concrete pixel data, plus `copyCelCmd` / `pasteCelCmd` / `copyCelToCmd` (**`Copy Cel`** / **`Paste Cel`**).
+- **Phase 4 — Palette Extraction & Custom Saved Palettes**:
+  - Added `extractPaletteFromSpriteCmd` (**`Extract from Sprite`** in `ColorPickerSheet`) to collect up to 256 unique opaque colors sorted by frequency (and remap Indexed cels automatically).
+  - Added persistent custom palette presets (`PaletteCodec` -> `custom_palettes.json`) with **`Save Preset`** dialog and delete `×` chips.
+- **In-App Deep User Manual**:
+  - Added `ManualSheet` (`⋮ → User Manual & Guide`) with live keyword search and 5 categorized guide tabs (`Touch & Tools`, `Selection & Float`, `Layers & Timeline`, `Color & Canvas`, `Files & MCP`).
+- **Termux MCP Bridge (`50 Tools`)**:
+  - Added 8 new MCP tools: `add_group_layer`, `set_layer_parent`, `set_layer_collapsed`, `crop_to_selection`, `trim_canvas`, `move_frame`, `copy_cel`, `extract_palette_from_sprite`, plus `anchorX`/`anchorY` support on `resize_canvas`.
+
 ## [0.5.0] - 2026-12-08 (Track B Cel Matrix, Track C Indexed/Palette Studio & Termux MCP v0.5.0 Parity)
 
 ### Added

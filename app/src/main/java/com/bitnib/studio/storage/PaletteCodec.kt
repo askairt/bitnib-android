@@ -1,6 +1,15 @@
 package com.bitnib.studio.storage
 
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 import java.util.Locale
+
+data class SavedPalette(
+    val name: String,
+    val colorsArgb: IntArray
+)
 
 /**
  * Parser and exporter for common pixel-art palette formats:
@@ -119,4 +128,62 @@ object PaletteCodec {
             val b = argb and 0xFF
             String.format(Locale.US, "%02x%02x%02x", r, g, b)
         }
+
+    fun encodeCustomPalettesJson(list: List<SavedPalette>): String {
+        val arr = JSONArray()
+        for (item in list) {
+            val colors = JSONArray()
+            for (c in item.colorsArgb) {
+                colors.put(String.format(Locale.US, "#%08x", c))
+            }
+            arr.put(JSONObject().put("name", item.name).put("colors", colors))
+        }
+        return arr.toString()
+    }
+
+    fun decodeCustomPalettesJson(json: String): List<SavedPalette> {
+        if (json.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val name = obj.optString("name", "").trim()
+                    val cols = obj.optJSONArray("colors") ?: continue
+                    if (name.isEmpty() || cols.length() == 0) continue
+                    val parsed = IntArray(cols.length()) { idx ->
+                        val hex = cols.optString(idx, "#FF000000").removePrefix("#")
+                        val v = hex.toLongOrNull(16) ?: 0xFF000000L
+                        if (hex.length <= 6) (0xFF000000L or v).toInt() else v.toInt()
+                    }
+                    add(SavedPalette(name, parsed))
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun loadCustomPalettes(context: Context): List<SavedPalette> {
+        val file = File(context.filesDir, "custom_palettes.json")
+        if (!file.exists()) return emptyList()
+        return runCatching { decodeCustomPalettesJson(file.readText()) }.getOrDefault(emptyList())
+    }
+
+    fun saveCustomPalette(context: Context, name: String, colorsArgb: IntArray): List<SavedPalette> {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || colorsArgb.isEmpty()) return loadCustomPalettes(context)
+        val updated = loadCustomPalettes(context)
+            .filterNot { it.name.equals(cleanName, ignoreCase = true) } +
+            SavedPalette(cleanName, colorsArgb.copyOf())
+        File(context.filesDir, "custom_palettes.json").writeText(encodeCustomPalettesJson(updated))
+        return updated
+    }
+
+    fun deleteCustomPalette(context: Context, name: String): List<SavedPalette> {
+        val updated = loadCustomPalettes(context)
+            .filterNot { it.name.equals(name, ignoreCase = true) }
+        File(context.filesDir, "custom_palettes.json").writeText(encodeCustomPalettesJson(updated))
+        return updated
+    }
 }

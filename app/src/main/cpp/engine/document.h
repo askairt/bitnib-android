@@ -90,6 +90,27 @@ struct RawChunk {
     std::vector<uint8_t> data;
 };
 
+struct FloatingSelection {
+    bool active = false;
+    int frameIdx = 0;
+    int layerIdx = 0;
+    int origX = 0;
+    int origY = 0;
+    int origW = 0;
+    int origH = 0;
+    std::vector<uint8_t> origMask;   // origW * origH (1 = lifted from orig rect)
+    int baseW = 0;
+    int baseH = 0;
+    std::vector<uint32_t> basePixels; // baseW * baseH (unrotated base for clean repeated rotation)
+    int curX = 0;
+    int curY = 0;
+    int w = 0;
+    int h = 0;
+    float rotationDeg = 0.0f;
+    bool transformed = false;
+    std::vector<uint32_t> pixels;     // w * h (0xAABBGGRR)
+};
+
 class SpriteDocument {
 public:
     int width = 32;

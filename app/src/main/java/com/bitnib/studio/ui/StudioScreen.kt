@@ -115,6 +115,7 @@ fun StudioScreen(
     onStopMcp: () -> Unit
 ) {
     var canvasViewRef by remember { mutableStateOf<PixelCanvasView?>(null) }
+    var nudgeMovesSelection by remember { mutableStateOf(false) }
     var showTimelineSheet by remember { mutableStateOf(false) }
     var showMcpSheet by remember { mutableStateOf(false) }
     var showColorPickerSheet by remember { mutableStateOf(false) }
@@ -123,6 +124,7 @@ fun StudioScreen(
     var showResizeDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showNewDialog by remember { mutableStateOf(false) }
+    var showManualSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(StudioColors.current) {
@@ -131,6 +133,10 @@ fun StudioScreen(
 
     LaunchedEffect(vm.referenceBitmap) {
         canvasViewRef?.setReferenceBitmap(vm.referenceBitmap)
+    }
+
+    LaunchedEffect(vm.selection.active) {
+        if (!vm.selection.active) nudgeMovesSelection = false
     }
 
     LaunchedEffect(vm.statusMessage) {
@@ -145,6 +151,10 @@ fun StudioScreen(
     LaunchedEffect(vm.canvasConfig, vm.spriteInfo, vm.revision) {
         canvasViewRef?.config = vm.canvasConfig
         canvasViewRef?.requestSyncAndRender()
+    }
+
+    LaunchedEffect(vm.spriteInfo.width, vm.spriteInfo.height) {
+        canvasViewRef?.fitCanvas()
     }
 
     Surface(
@@ -176,7 +186,8 @@ fun StudioScreen(
                 onOpenProjects = { showMoreMenu = false; showProjectsSheet = true },
                 onPickReferenceImage = { showMoreMenu = false; onPickReferenceImage() },
                 onOpenResize = { showMoreMenu = false; showResizeDialog = true },
-                onOpenThemes = { showMoreMenu = false; showThemeSheet = true }
+                onOpenThemes = { showMoreMenu = false; showThemeSheet = true },
+                onOpenManual = { showMoreMenu = false; showManualSheet = true }
             )
 
             // 2. Quick Modifier Strip (Pixel-Perfect, Sym H/V, Tiled, Brush Size, Frames)
@@ -320,12 +331,75 @@ fun StudioScreen(
                         }
                     )
 
-                    ArrowNudgePad(
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .align(arrowAlign)
-                            .padding(12.dp),
-                        onNudge = { dx, dy -> canvasViewRef?.nudgeCursor(dx, dy) }
-                    )
+                            .padding(12.dp)
+                    ) {
+                        if (vm.selection.active) {
+                            val moveSel = nudgeMovesSelection
+                            Text(
+                                if (moveSel) "MOVE SEL" else "CURSOR",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (moveSel) StudioColors.AccentMcp else StudioColors.TextMuted,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(
+                                        if (moveSel) StudioColors.AccentMcp.copy(alpha = 0.22f)
+                                        else StudioColors.Panel.copy(alpha = 0.85f)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (moveSel) StudioColors.AccentMcp else StudioColors.Border,
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .clickable { nudgeMovesSelection = !nudgeMovesSelection }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        ArrowNudgePad(
+                            accentBorder = vm.selection.active && nudgeMovesSelection,
+                            onNudge = { dx, dy ->
+                                if (vm.selection.active && nudgeMovesSelection) {
+                                    vm.moveSelection(dx, dy)
+                                } else {
+                                    canvasViewRef?.nudgeCursor(dx, dy)
+                                }
+                            }
+                        )
+                    }
+                }
+
+                // Floating Selection Nudge Arrows (Direct Touch mode only; Smart Cursor reuses ArrowNudgePad)
+                if (vm.selection.active && !vm.canvasConfig.virtualCursor) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            "MOVE",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = StudioColors.AccentMcp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(StudioColors.Panel.copy(alpha = 0.85f))
+                                .border(1.dp, StudioColors.AccentMcp.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                        ArrowNudgePad(
+                            accentBorder = true,
+                            onNudge = { dx, dy -> vm.moveSelection(dx, dy) }
+                        )
+                    }
                 }
             }
 
@@ -399,9 +473,9 @@ fun StudioScreen(
         ResizeCanvasDialog(
             curW = vm.spriteInfo.width,
             curH = vm.spriteInfo.height,
-            onResize = { nw, nh ->
+            onResize = { nw, nh, ax, ay ->
                 showResizeDialog = false
-                vm.resizeCanvas(nw, nh)
+                vm.resizeCanvas(nw, nh, ax, ay)
                 canvasViewRef?.fitCanvas()
             },
             onUpscale2x = {
@@ -423,6 +497,10 @@ fun StudioScreen(
             onDismiss = { showNewDialog = false }
         )
     }
+
+    if (showManualSheet) {
+        ManualSheet(onDismiss = { showManualSheet = false })
+    }
 }
 
 @Composable
@@ -443,7 +521,8 @@ private fun TopStudioBar(
     onOpenProjects: () -> Unit,
     onPickReferenceImage: () -> Unit,
     onOpenResize: () -> Unit,
-    onOpenThemes: () -> Unit
+    onOpenThemes: () -> Unit,
+    onOpenManual: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -567,7 +646,12 @@ private fun TopStudioBar(
                     text = { Text("RotSprite Rotate 45°", color = StudioColors.TextPrimary) },
                     onClick = { onToggleMenu(false); vm.rotSprite45() }
                 )
+                DropdownMenuItem(
+                    text = { Text("Trim Transparent Borders", color = StudioColors.TextPrimary) },
+                    onClick = { onToggleMenu(false); vm.trimCanvas() }
+                )
                 DropdownMenuItem(text = { Text("Set Shared Sync Folder", color = StudioColors.TextPrimary) }, onClick = onPickSyncFolder)
+                DropdownMenuItem(text = { Text("User Manual & Guide", color = StudioColors.AccentMcp) }, onClick = onOpenManual)
             }
         }
     }
@@ -758,6 +842,7 @@ internal fun QuickTogglePill(label: String, active: Boolean, onClick: () -> Unit
 @Composable
 private fun ArrowNudgePad(
     modifier: Modifier = Modifier,
+    accentBorder: Boolean = false,
     onNudge: (Int, Int) -> Unit
 ) {
     Column(
@@ -765,7 +850,11 @@ private fun ArrowNudgePad(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(StudioColors.Panel.copy(alpha = 0.85f))
-            .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+            .border(
+                1.dp,
+                if (accentBorder) StudioColors.AccentMcp else StudioColors.Border,
+                RoundedCornerShape(10.dp)
+            )
             .padding(2.dp)
     ) {
         NudgeBtn(Icons.Default.KeyboardArrowUp) { onNudge(0, -1) }
@@ -932,30 +1021,40 @@ private fun SelectionActionBar(vm: StudioViewModel) {
             .fillMaxWidth()
             .background(StudioColors.PanelElevated)
             .border(1.dp, StudioColors.AccentMcp.copy(alpha = 0.4f))
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
-        Text(
-            "SEL ${vm.selection.w}×${vm.selection.h}",
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = StudioColors.AccentMcp
-        )
-        QuickTogglePill("←", false) { vm.moveSelection(-1, 0) }
-        QuickTogglePill("→", false) { vm.moveSelection(1, 0) }
-        QuickTogglePill("↑", false) { vm.moveSelection(0, -1) }
-        QuickTogglePill("↓", false) { vm.moveSelection(0, 1) }
-        QuickTogglePill("FlipH", false) { vm.flipSelection(true) }
-        QuickTogglePill("FlipV", false) { vm.flipSelection(false) }
-        QuickTogglePill("Copy", false) { vm.copySelection(switchToStamp = false) }
-        QuickTogglePill("Brush", false) { vm.copySelection(switchToStamp = true) }
-        if (vm.hasClipboard) {
-            QuickTogglePill("Paste", false) { vm.pasteAtCursor() }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState())
+        ) {
+            Text(
+                "SEL ${vm.selection.w}×${vm.selection.h}",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = StudioColors.AccentMcp
+            )
+            QuickTogglePill("Copy", false) { vm.copySelection(switchToStamp = false) }
+            if (vm.hasClipboard) {
+                QuickTogglePill("Paste", false) { vm.pasteAtCursor() }
+            }
+            QuickTogglePill("Del", false) { vm.deleteSelection() }
+            QuickTogglePill("FlipH", false) { vm.flipSelection(true) }
+            QuickTogglePill("FlipV", false) { vm.flipSelection(false) }
+            QuickTogglePill("Rot45°", false) { vm.rotSprite45() }
+            QuickTogglePill("Crop", false) { vm.cropToSelection() }
+            QuickTogglePill("Brush", false) { vm.copySelection(switchToStamp = true) }
         }
-        QuickTogglePill("Rot45°", false) { vm.rotSprite45() }
-        QuickTogglePill("Del", false) { vm.deleteSelection() }
-        QuickTogglePill("Done", true) { vm.clearSelection() }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            QuickTogglePill("+ Layer", false) { vm.promoteSelectionToLayer() }
+            QuickTogglePill("Done", true) { vm.clearSelection() }
+        }
     }
 }
 
@@ -1176,12 +1275,20 @@ private fun NewSpriteDialog(
 private fun ResizeCanvasDialog(
     curW: Int,
     curH: Int,
-    onResize: (Int, Int) -> Unit,
+    onResize: (Int, Int, Int, Int) -> Unit,
     onUpscale2x: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var wText by remember(curW) { mutableStateOf(curW.toString()) }
     var hText by remember(curH) { mutableStateOf(curH.toString()) }
+    var anchorX by remember { mutableStateOf(0) }
+    var anchorY by remember { mutableStateOf(0) }
+
+    val anchorSymbols = listOf(
+        listOf("↖", "↑", "↗"),
+        listOf("←", "•", "→"),
+        listOf("↙", "↓", "↘")
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1211,13 +1318,60 @@ private fun ResizeCanvasDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Anchor",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = StudioColors.TextMuted
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (ay in -1..1) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (ax in -1..1) {
+                                    val selected = anchorX == ax && anchorY == ay
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(
+                                                if (selected) StudioColors.AccentMcp.copy(alpha = 0.24f)
+                                                else StudioColors.PanelElevated
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (selected) StudioColors.AccentMcp else StudioColors.Border,
+                                                RoundedCornerShape(6.dp)
+                                            )
+                                            .clickable {
+                                                anchorX = ax
+                                                anchorY = ay
+                                            }
+                                    ) {
+                                        Text(
+                                            anchorSymbols[ay + 1][ax + 1],
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) StudioColors.AccentMcp else StudioColors.TextPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 val w = wText.toIntOrNull()?.coerceIn(1, 2048) ?: curW
                 val h = hText.toIntOrNull()?.coerceIn(1, 2048) ?: curH
-                onResize(w, h)
+                onResize(w, h, anchorX, anchorY)
             }) {
                 Text("Resize")
             }

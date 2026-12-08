@@ -58,4 +58,19 @@ class PaletteCodecTest {
         assertEquals(0x8038BDF8.toInt(), parsed[2])
         assertEquals("000000\nff6b4a\n38bdf8", PaletteCodec.encodeHex(parsed))
     }
+
+    @Test
+    fun customPaletteJsonRoundTrip() {
+        val list = listOf(
+            SavedPalette("Hero", intArrayOf(0xFF000000.toInt(), 0xFFFF6B4A.toInt())),
+            SavedPalette("Slime", intArrayOf(0xFF38BDF8.toInt(), 0x80112233.toInt()))
+        )
+        val json = PaletteCodec.encodeCustomPalettesJson(list)
+        val decoded = PaletteCodec.decodeCustomPalettesJson(json)
+        assertEquals(2, decoded.size)
+        assertEquals("Hero", decoded[0].name)
+        assertArrayEquals(list[0].colorsArgb, decoded[0].colorsArgb)
+        assertEquals("Slime", decoded[1].name)
+        assertArrayEquals(list[1].colorsArgb, decoded[1].colorsArgb)
+    }
 }
