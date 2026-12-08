@@ -2,6 +2,25 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.5.0] - 2026-12-08 (Track B Cel Matrix, Track C Indexed/Palette Studio & Termux MCP v0.5.0 Parity)
+
+### Added
+- **Track B — Compact Layer × Frame Cel Matrix (`TimelineLayersSheet`)**:
+  - Added a pinned-layer, horizontally scrollable `Layer × Frame` grid showing active `(layer, frame)` selection, linked cels (`Link` icon), populated cels (`●`), and empty cels (`○`).
+  - Added one-tap active cel actions (`Clear`, `Link Prev`, `Unlink`, `Del Frame`).
+- **Layer Lock & Rename (C++ Engine + UI + Undo/Redo)**:
+  - Exposed `Layer.locked` (`flags & 2`), `renameLayer`, `setLayerLocked`, `clearCel`, and `unlinkCel` across C++ (`document.cpp`, `tools.h/.cpp`, `jni_bridge.cpp`) and Kotlin (`NativeEngine`, `SpriteCommandTarget`, `StudioViewModel`).
+  - Locked layers block accidental strokes/fills/transforms while remaining visible and selectable.
+- **Tag-Scoped Animation Playback & Tag Editor**:
+  - Updated `+ Tag` with a dialog to pick tag name, frame range (`From`–`To`), and playback direction (`Forward →`, `Reverse ←`, `Ping-Pong ↔`).
+  - Tap any tag chip to loop playback inside that tag's frame range with its configured direction.
+- **Track C — Indexed Color Mode & Pro Palette Studio**:
+  - Added undoable `convertColorModeCmd` (`RGBA ↔ INDEXED` quantization/expansion), `replaceColorCmd` (active cel or all frames/layers), and `updatePaletteEntryCmd` (live palette swatch remap in Indexed mode).
+  - Enhanced `ColorPickerSheet` with Mode badge + Convert toggle, indexed Sprite Palette swatches, `Update Swatch #i`, `Replace (Cel)` / `Replace (All)`, and `PaletteCodec` (`.gpl` / Lospec `.hex` / JASC `.pal` import and `.gpl` export).
+- **Termux MCP Bridge v0.5.0 Parity (`42 Tools`)**:
+  - Added 16 MCP tools so Termux AI agents have full parity with v0.4.0 & v0.5.0 Track B/C features: `magic_wand_select`, `lasso_select`, `move_layer`, `duplicate_layer`, `merge_layer_down`, `delete_layer`, `rename_layer`, `set_layer_locked`, `delete_frame`, `clear_cel`, `unlink_cel`, `resize_canvas`, `upscale_2x_epx`, `convert_color_mode`, `replace_color`, and `update_palette_entry`.
+  - Updated `McpBridgeSheet` prompt and `McpProtocolTest` + `PaletteCodecTest` assertions.
+
 ## [0.4.0] - 2026-12-08 (Track A Pro Tools, Pinned Frame Strip & 12 Themes)
 
 ### Added

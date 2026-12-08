@@ -294,11 +294,12 @@ $config
 - Optional shared folder access (`~/storage/documents`):
   `termux-setup-storage`
 
-## 3. Available Bitnib MCP Tools
-- Inspection & canvas: `get_sprite_info`, `get_cel_grid`, `new_sprite`, `render_preview` (base64 PNG)
+## 3. Available Bitnib MCP Tools (42 Tools)
+- Inspection & canvas: `get_sprite_info`, `get_cel_grid`, `new_sprite`, `resize_canvas`, `upscale_2x_epx`, `convert_color_mode`, `render_preview` (base64 PNG)
 - Fast grid / image drawing: `draw_grid` (ASCII rows + palette map), `draw_image` (base64 PNG blit)
-- Drawing & selection: `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `apply_outline`, `set_selection`, `flip_selection`
-- Layers & animation: `add_layer`, `set_layer_visibility`, `set_layer_blend_mode`, `add_frame`, `set_frame_duration`, `add_tag`, `link_cel`, `set_active_cel`, `set_palette`
+- Drawing & selection: `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `apply_outline`, `replace_color`, `set_selection`, `magic_wand_select`, `lasso_select`, `flip_selection`
+- Layers, cels & palette: `add_layer`, `delete_layer`, `rename_layer`, `set_layer_locked`, `move_layer`, `duplicate_layer`, `merge_layer_down`, `set_layer_visibility`, `set_layer_blend_mode`, `set_active_cel`, `link_cel`, `unlink_cel`, `clear_cel`, `set_palette`, `update_palette_entry`
+- Animation & frames: `add_frame`, `delete_frame`, `set_frame_duration`, `add_tag`
 - Export & history: `export_gif` (animated GIF89a), `export_sprite_sheet`, `undo`, `redo`
 
 ## 4. Workflow

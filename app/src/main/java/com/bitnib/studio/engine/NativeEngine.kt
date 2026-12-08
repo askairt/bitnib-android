@@ -308,6 +308,53 @@ object NativeEngine : SpriteCommandTarget {
         return ok
     }
 
+    override fun clearCel(frameIndex: Int, layerIndex: Int): Boolean {
+        val ok = nativeClearCel(frameIndex, layerIndex)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun unlinkCel(frameIndex: Int, layerIndex: Int): Boolean {
+        val ok = nativeUnlinkCel(frameIndex, layerIndex)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun renameLayer(layerIndex: Int, name: String): Boolean {
+        val ok = nativeRenameLayer(layerIndex, name)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun setLayerLocked(layerIndex: Int, locked: Boolean): Boolean {
+        val ok = nativeSetLayerLocked(layerIndex, locked)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun convertColorMode(colorMode: Int): Boolean {
+        val ok = nativeConvertColorMode(colorMode)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun replaceColor(
+        fromArgb: Int,
+        toArgb: Int,
+        allFrames: Boolean,
+        allLayers: Boolean
+    ): Int {
+        val count = nativeReplaceColor(fromArgb, toArgb, allFrames, allLayers)
+        if (count > 0) syncRevision()
+        return count
+    }
+
+    override fun updatePaletteEntry(index: Int, argbColor: Int): Boolean {
+        val ok = nativeUpdatePaletteEntry(index, argbColor)
+        if (ok) syncRevision()
+        return ok
+    }
+
     fun getSelectionMask(): ByteArray? = nativeGetSelectionMask()
 
     override fun undo(): Boolean {
@@ -393,6 +440,13 @@ object NativeEngine : SpriteCommandTarget {
     private external fun nativeMergeLayerDown(layerIndex: Int): Boolean
     private external fun nativeResizeCanvas(newW: Int, newH: Int): Boolean
     private external fun nativeUpscale2xEpx(): Boolean
+    private external fun nativeClearCel(frameIndex: Int, layerIndex: Int): Boolean
+    private external fun nativeUnlinkCel(frameIndex: Int, layerIndex: Int): Boolean
+    private external fun nativeRenameLayer(layerIndex: Int, name: String): Boolean
+    private external fun nativeSetLayerLocked(layerIndex: Int, locked: Boolean): Boolean
+    private external fun nativeConvertColorMode(colorMode: Int): Boolean
+    private external fun nativeReplaceColor(fromArgb: Int, toArgb: Int, allFrames: Boolean, allLayers: Boolean): Int
+    private external fun nativeUpdatePaletteEntry(index: Int, argbColor: Int): Boolean
     private external fun nativeUndo(): Boolean
     private external fun nativeRedo(): Boolean
     private external fun nativeCanUndo(): Boolean

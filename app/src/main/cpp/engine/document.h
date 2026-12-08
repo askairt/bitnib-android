@@ -67,7 +67,7 @@ struct Layer {
     BlendMode blendMode = BlendMode::NORMAL;
     bool isGroup = false;
     uint16_t childLevel = 0;
-    uint16_t flags = 1; // 1 = visible, 2 = editable
+    uint16_t flags = 3; // 1 = visible, 2 = editable
 };
 
 struct Frame {

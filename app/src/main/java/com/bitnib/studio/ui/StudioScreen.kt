@@ -109,6 +109,8 @@ fun StudioScreen(
     onExportSpriteSheet: () -> Unit,
     onPickSyncFolder: () -> Unit,
     onPickReferenceImage: () -> Unit,
+    onImportPalette: () -> Unit,
+    onExportPaletteGpl: () -> Unit,
     onStartMcp: (Int, String) -> Unit,
     onStopMcp: () -> Unit
 ) {
@@ -367,7 +369,12 @@ fun StudioScreen(
     }
 
     if (showColorPickerSheet) {
-        ColorPickerSheet(vm = vm, onDismiss = { showColorPickerSheet = false })
+        ColorPickerSheet(
+            vm = vm,
+            onImportPalette = onImportPalette,
+            onExportPaletteGpl = onExportPaletteGpl,
+            onDismiss = { showColorPickerSheet = false }
+        )
     }
 
     if (showProjectsSheet) {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,9 +86,19 @@ object PalettePresets {
 @Composable
 fun ColorPickerSheet(
     vm: StudioViewModel,
+    onImportPalette: () -> Unit,
+    onExportPaletteGpl: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val initArgb = vm.canvasConfig.colorArgb
+    val paletteArgb = remember(vm.spriteInfo.paletteHex) {
+        vm.spriteInfo.paletteHex.map { parseHexToArgbInt(it) }
+    }
+    var selectedPaletteIndex by remember(paletteArgb) {
+        val exact = paletteArgb.indexOfFirst { it == initArgb }
+        mutableIntStateOf(if (exact >= 0) exact else 0)
+    }
+
     val hsvInit = remember(initArgb) {
         FloatArray(3).also { AndroidColor.colorToHSV(initArgb, it) }
     }
@@ -104,6 +116,8 @@ fun ColorPickerSheet(
         buildHueShiftedRamp(hue, sat, value)
     }
 
+    val isIndexed = vm.spriteInfo.colorMode.equals("indexed", ignoreCase = true)
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = StudioColors.Panel,
@@ -113,8 +127,30 @@ fun ColorPickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            // Color Mode Header + Convert Toggle
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                QuickTogglePill(
+                    label = if (isIndexed) "Mode: INDEXED" else "Mode: RGBA",
+                    active = isIndexed,
+                    onClick = { vm.convertColorMode(!isIndexed) }
+                )
+                OutlinedButton(onClick = { vm.convertColorMode(!isIndexed) }) {
+                    Text(
+                        if (isIndexed) "Convert to RGBA" else "Convert to Indexed",
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -169,6 +205,80 @@ fun ColorPickerSheet(
             HorizontalDivider(color = StudioColors.Border)
             Spacer(Modifier.height(10.dp))
 
+            // Sprite Palette Swatches & Live Remap / Replace
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Sprite Palette (${paletteArgb.size})", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                Text(
+                    if (isIndexed) "Indexed: Update live-recolors" else "Tap swatch to pick or remap",
+                    fontSize = 11.sp,
+                    color = StudioColors.TextMuted
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                paletteArgb.forEachIndexed { idx, argb ->
+                    val selected = idx == selectedPaletteIndex
+                    Box(
+                        contentAlignment = Alignment.BottomEnd,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(argb))
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) Color.White else StudioColors.Border,
+                                shape = RoundedCornerShape(6.dp)
+                            )
+                            .clickable {
+                                selectedPaletteIndex = idx
+                                vm.selectColor(argb)
+                            }
+                    ) {
+                        Text(
+                            "$idx",
+                            fontSize = 8.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = Color.White,
+                            modifier = Modifier
+                                .background(Color.Black.copy(alpha = 0.55f))
+                                .padding(horizontal = 2.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                if (paletteArgb.isNotEmpty()) {
+                    val safeIdx = selectedPaletteIndex.coerceIn(0, paletteArgb.lastIndex)
+                    QuickTogglePill("Update Swatch #$safeIdx", isIndexed) {
+                        vm.updatePaletteEntry(safeIdx, previewArgb)
+                        vm.selectColor(previewArgb)
+                    }
+                }
+                QuickTogglePill("Replace (Cel)", false) {
+                    vm.replaceColor(initArgb, previewArgb, allFrames = false, allLayers = false)
+                    vm.selectColor(previewArgb)
+                }
+                QuickTogglePill("Replace (All)", false) {
+                    vm.replaceColor(initArgb, previewArgb, allFrames = true, allLayers = true)
+                    vm.selectColor(previewArgb)
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = StudioColors.Border)
+            Spacer(Modifier.height(10.dp))
+
             // Hue-Shifted Shading Ramp
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -201,7 +311,7 @@ fun ColorPickerSheet(
             }
 
             Spacer(Modifier.height(12.dp))
-            Text("Palette Presets", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+            Text("Palette Presets & Files", fontWeight = FontWeight.Medium, fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -214,6 +324,21 @@ fun ColorPickerSheet(
                     }) {
                         Text(preset.name, fontSize = 12.sp)
                     }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onImportPalette,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Import (.gpl/.hex/.pal)", fontSize = 11.sp)
+                }
+                OutlinedButton(
+                    onClick = onExportPaletteGpl,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Export .gpl", fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.height(16.dp))

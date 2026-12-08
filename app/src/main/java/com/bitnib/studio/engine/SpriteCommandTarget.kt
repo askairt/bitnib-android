@@ -10,7 +10,15 @@ data class LayerInfo(
     val visible: Boolean,
     val opacity: Int,
     val blendMode: Int,
-    val isGroup: Boolean
+    val isGroup: Boolean,
+    val locked: Boolean = false
+)
+
+data class CelInfo(
+    val layer: Int,
+    val frame: Int,
+    val linkedFrame: Int = -1,
+    val hasPixels: Boolean = false
 )
 
 data class FrameInfo(
@@ -44,7 +52,8 @@ data class SpriteInfo(
     val layers: List<LayerInfo>,
     val frames: List<FrameInfo>,
     val tags: List<TagInfo> = emptyList(),
-    val paletteHex: List<String>
+    val paletteHex: List<String>,
+    val cels: List<CelInfo> = emptyList()
 )
 
 data class DrawOptions(
@@ -146,6 +155,15 @@ interface SpriteCommandTarget {
     fun resizeCanvas(newW: Int, newH: Int): Boolean
     fun upscale2xEpx(): Boolean
 
+    fun clearCel(frameIndex: Int, layerIndex: Int): Boolean
+    fun unlinkCel(frameIndex: Int, layerIndex: Int): Boolean
+    fun renameLayer(layerIndex: Int, name: String): Boolean
+    fun setLayerLocked(layerIndex: Int, locked: Boolean): Boolean
+
+    fun convertColorMode(colorMode: Int): Boolean
+    fun replaceColor(fromArgb: Int, toArgb: Int, allFrames: Boolean = false, allLayers: Boolean = false): Int
+    fun updatePaletteEntry(index: Int, argbColor: Int): Boolean
+
     fun undo(): Boolean
     fun redo(): Boolean
     fun canUndo(): Boolean
@@ -168,7 +186,22 @@ fun parseSpriteInfoJson(jsonStr: String): SpriteInfo {
                     visible = o.optBoolean("visible", true),
                     opacity = o.optInt("opacity", 255),
                     blendMode = o.optInt("blendMode", 0),
-                    isGroup = o.optBoolean("isGroup", false)
+                    isGroup = o.optBoolean("isGroup", false),
+                    locked = o.optBoolean("locked", false)
+                )
+            )
+        }
+    }
+    val celsJson = root.optJSONArray("cels") ?: JSONArray()
+    val cels = buildList {
+        for (i in 0 until celsJson.length()) {
+            val o = celsJson.getJSONObject(i)
+            add(
+                CelInfo(
+                    layer = o.optInt("layer", 0),
+                    frame = o.optInt("frame", 0),
+                    linkedFrame = o.optInt("linkedFrame", -1),
+                    hasPixels = o.optBoolean("hasPixels", false)
                 )
             )
         }
@@ -216,6 +249,7 @@ fun parseSpriteInfoJson(jsonStr: String): SpriteInfo {
         layers = layers,
         frames = frames,
         tags = tags,
-        paletteHex = paletteHex
+        paletteHex = paletteHex,
+        cels = cels
     )
 }

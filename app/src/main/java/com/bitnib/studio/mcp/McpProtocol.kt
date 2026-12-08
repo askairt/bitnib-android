@@ -91,7 +91,7 @@ class McpProtocol(
                         "serverInfo",
                         JSONObject()
                             .put("name", "bitnib-android")
-                            .put("version", "1.0.0")
+                            .put("version", "0.5.0")
                     )
                 appendLog("initialize", "Client connected ($clientProto)", true)
                 successResponse(id, result)
@@ -500,6 +500,138 @@ class McpProtocol(
                     textContent("{\"ok\":true}")
                 }
 
+                "magic_wand_select" -> {
+                    val x = args.getInt("x")
+                    val y = args.getInt("y")
+                    val contiguous = args.optBoolean("contiguous", true)
+                    val ok = engine.magicWandSelect(x, y, contiguous)
+                    appendLog(name, "Magic wand ($x,$y) contig=$contiguous", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "lasso_select" -> {
+                    val arr = args.getJSONArray("points")
+                    val xs = IntArray(arr.length())
+                    val ys = IntArray(arr.length())
+                    for (i in 0 until arr.length()) {
+                        val pt = arr.getJSONObject(i)
+                        xs[i] = pt.getInt("x")
+                        ys[i] = pt.getInt("y")
+                    }
+                    val ok = engine.lassoSelect(xs, ys)
+                    appendLog(name, "Lasso select (${arr.length()} pts)", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "move_layer" -> {
+                    val li = args.getInt("layerIndex")
+                    val delta = args.getInt("delta")
+                    val ok = engine.moveLayer(li, delta)
+                    appendLog(name, "Move layer #$li delta=$delta", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "duplicate_layer" -> {
+                    val li = args.getInt("layerIndex")
+                    val newIdx = engine.duplicateLayer(li)
+                    val ok = newIdx >= 0
+                    appendLog(name, "Duplicated layer #$li -> #$newIdx", ok)
+                    textContent("{\"ok\":$ok,\"layerIndex\":$newIdx}")
+                }
+
+                "merge_layer_down" -> {
+                    val li = args.getInt("layerIndex")
+                    val ok = engine.mergeLayerDown(li)
+                    appendLog(name, "Merged layer #$li down", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "delete_layer" -> {
+                    val li = args.getInt("layerIndex")
+                    val ok = engine.removeLayer(li)
+                    appendLog(name, "Deleted layer #$li", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "rename_layer" -> {
+                    val li = args.getInt("layerIndex")
+                    val newName = args.getString("name")
+                    val ok = engine.renameLayer(li, newName)
+                    appendLog(name, "Renamed layer #$li -> '$newName'", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "set_layer_locked" -> {
+                    val li = args.getInt("layerIndex")
+                    val locked = args.getBoolean("locked")
+                    val ok = engine.setLayerLocked(li, locked)
+                    appendLog(name, "Layer #$li locked=$locked", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "delete_frame" -> {
+                    val fi = args.getInt("frameIndex")
+                    val ok = engine.deleteFrame(fi)
+                    appendLog(name, "Deleted frame #$fi", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "clear_cel" -> {
+                    val fi = args.getInt("frameIndex")
+                    val li = args.getInt("layerIndex")
+                    val ok = engine.clearCel(fi, li)
+                    appendLog(name, "Cleared cel F$fi L$li", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "unlink_cel" -> {
+                    val fi = args.getInt("frameIndex")
+                    val li = args.getInt("layerIndex")
+                    val ok = engine.unlinkCel(fi, li)
+                    appendLog(name, "Unlinked cel F$fi L$li", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "resize_canvas" -> {
+                    val w = args.getInt("width")
+                    val h = args.getInt("height")
+                    val ok = engine.resizeCanvas(w, h)
+                    appendLog(name, "Resized canvas to ${w}x${h}", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "upscale_2x_epx" -> {
+                    val ok = engine.upscale2xEpx()
+                    appendLog(name, "2x EPX upscale", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "convert_color_mode" -> {
+                    val modeStr = args.getString("colorMode").lowercase(Locale.US)
+                    val modeInt = if (modeStr == "indexed") 1 else 0
+                    val ok = engine.convertColorMode(modeInt)
+                    appendLog(name, "Color mode -> $modeStr", ok)
+                    textContent("{\"ok\":$ok,\"colorMode\":\"$modeStr\"}")
+                }
+
+                "replace_color" -> {
+                    val fromCol = parseHexColor(args.getString("fromColor"))
+                    val toCol = parseHexColor(args.getString("toColor"))
+                    val allFrames = args.optBoolean("allFrames", false)
+                    val allLayers = args.optBoolean("allLayers", false)
+                    val count = engine.replaceColor(fromCol, toCol, allFrames, allLayers)
+                    appendLog(name, "Replaced $count px", true)
+                    textContent("{\"ok\":true,\"replacedCount\":$count}")
+                }
+
+                "update_palette_entry" -> {
+                    val idx = args.getInt("index")
+                    val col = parseHexColor(args.getString("color"))
+                    val ok = engine.updatePaletteEntry(idx, col)
+                    appendLog(name, "Palette #$idx -> ${args.getString("color")}", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
                 "undo" -> {
                     val ok = engine.undo()
                     appendLog(name, if (ok) "Undid last edit" else "Nothing to undo", true)
@@ -838,6 +970,153 @@ class McpProtocol(
                     "flip_selection",
                     "Flips the active selection (or whole cel if none) horizontally or vertically.",
                     JSONObject().put("horizontal", prop("boolean", "true=horizontal, false=vertical"))
+                )
+            )
+            put(
+                toolDef(
+                    "magic_wand_select",
+                    "Creates a pixel-masked selection matching the color at (x, y).",
+                    JSONObject()
+                        .put("x", prop("integer", "Seed X"))
+                        .put("y", prop("integer", "Seed Y"))
+                        .put("contiguous", prop("boolean", "Contiguous flood selection (default true)")),
+                    listOf("x", "y")
+                )
+            )
+            put(
+                toolDef(
+                    "lasso_select",
+                    "Creates a freehand polygon masked selection from {x, y} vertices.",
+                    JSONObject().put(
+                        "points",
+                        JSONObject()
+                            .put("type", "array")
+                            .put("description", "Array of {x, y} polygon vertex objects (at least 3)")
+                    ),
+                    listOf("points")
+                )
+            )
+            put(
+                toolDef(
+                    "move_layer",
+                    "Reorders a layer in the stack by delta (+1 = up, -1 = down).",
+                    JSONObject()
+                        .put("layerIndex", prop("integer", "Layer index"))
+                        .put("delta", prop("integer", "Stack offset (+1 up, -1 down)")),
+                    listOf("layerIndex", "delta")
+                )
+            )
+            put(
+                toolDef(
+                    "duplicate_layer",
+                    "Duplicates a layer and all of its frame cels.",
+                    JSONObject().put("layerIndex", prop("integer", "Layer index to duplicate")),
+                    listOf("layerIndex")
+                )
+            )
+            put(
+                toolDef(
+                    "merge_layer_down",
+                    "Composites a layer onto the layer below it and removes the upper layer.",
+                    JSONObject().put("layerIndex", prop("integer", "Upper layer index (> 0)")),
+                    listOf("layerIndex")
+                )
+            )
+            put(
+                toolDef(
+                    "delete_layer",
+                    "Deletes a layer by index (if more than one layer exists).",
+                    JSONObject().put("layerIndex", prop("integer", "Layer index")),
+                    listOf("layerIndex")
+                )
+            )
+            put(
+                toolDef(
+                    "rename_layer",
+                    "Renames a layer by index.",
+                    JSONObject()
+                        .put("layerIndex", prop("integer", "Layer index"))
+                        .put("name", prop("string", "New non-empty layer name")),
+                    listOf("layerIndex", "name")
+                )
+            )
+            put(
+                toolDef(
+                    "set_layer_locked",
+                    "Locks or unlocks a layer to prevent accidental edits.",
+                    JSONObject()
+                        .put("layerIndex", prop("integer", "Layer index"))
+                        .put("locked", prop("boolean", "true=lock, false=unlock")),
+                    listOf("layerIndex", "locked")
+                )
+            )
+            put(
+                toolDef(
+                    "delete_frame",
+                    "Deletes an animation frame by index (if more than one frame exists).",
+                    JSONObject().put("frameIndex", prop("integer", "Frame index")),
+                    listOf("frameIndex")
+                )
+            )
+            put(
+                toolDef(
+                    "clear_cel",
+                    "Clears all pixel or link data from a cel at (frameIndex, layerIndex).",
+                    JSONObject()
+                        .put("frameIndex", prop("integer", "Frame index"))
+                        .put("layerIndex", prop("integer", "Layer index")),
+                    listOf("frameIndex", "layerIndex")
+                )
+            )
+            put(
+                toolDef(
+                    "unlink_cel",
+                    "Converts a linked cel at (frameIndex, layerIndex) into an independent editable cel.",
+                    JSONObject()
+                        .put("frameIndex", prop("integer", "Frame index"))
+                        .put("layerIndex", prop("integer", "Layer index")),
+                    listOf("frameIndex", "layerIndex")
+                )
+            )
+            put(
+                toolDef(
+                    "resize_canvas",
+                    "Resizes the sprite canvas to width x height (1..2048).",
+                    JSONObject()
+                        .put("width", prop("integer", "New canvas width (1..2048)"))
+                        .put("height", prop("integer", "New canvas height (1..2048)")),
+                    listOf("width", "height")
+                )
+            )
+            put(toolDef("upscale_2x_epx", "Upscales the entire sprite 2x using crisp EPX pixel-art scaling."))
+            put(
+                toolDef(
+                    "convert_color_mode",
+                    "Converts the sprite color mode between 'rgba' and 'indexed'.",
+                    JSONObject().put("colorMode", prop("string", "'rgba' or 'indexed'")),
+                    listOf("colorMode")
+                )
+            )
+            put(
+                toolDef(
+                    "replace_color",
+                    "Replaces matching pixels of fromColor with toColor on active cel or whole sprite.",
+                    JSONObject()
+                        .put("fromColor", prop("string", "Source hex color #RRGGBB or #RRGGBBAA"))
+                        .put("toColor", prop("string", "Target hex color #RRGGBB or #RRGGBBAA"))
+                        .put("allFrames", prop("boolean", "Apply across all frames (default false)"))
+                        .put("allLayers", prop("boolean", "Apply across all unlocked layers (default false)")),
+                    listOf("fromColor", "toColor")
+                )
+            )
+            put(
+                toolDef(
+                    "update_palette_entry",
+                    "Updates a palette entry at index (live-recolors matching pixels in Indexed mode).",
+                    JSONObject()
+                        .put("index", prop("integer", "Palette index"))
+                        .put("color", prop("string", "New hex color #RRGGBB or #RRGGBBAA")),
+                    listOf("index", "color")
                 )
             )
             put(toolDef("undo", "Undoes the most recent edit."))

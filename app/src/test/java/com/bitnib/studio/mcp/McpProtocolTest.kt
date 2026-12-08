@@ -115,6 +115,34 @@ class McpProtocolTest {
         override fun mergeLayerDown(layerIndex: Int): Boolean = true
         override fun resizeCanvas(newW: Int, newH: Int): Boolean = true
         override fun upscale2xEpx(): Boolean = true
+        override fun clearCel(frameIndex: Int, layerIndex: Int): Boolean {
+            clearCelCalls++
+            return true
+        }
+        override fun unlinkCel(frameIndex: Int, layerIndex: Int): Boolean = true
+        override fun renameLayer(layerIndex: Int, name: String): Boolean {
+            renamedTo = name
+            return true
+        }
+        override fun setLayerLocked(layerIndex: Int, locked: Boolean): Boolean {
+            lastLocked = locked
+            return true
+        }
+        override fun convertColorMode(colorMode: Int): Boolean {
+            lastColorMode = colorMode
+            return true
+        }
+        override fun replaceColor(fromArgb: Int, toArgb: Int, allFrames: Boolean, allLayers: Boolean): Int = 5
+        override fun updatePaletteEntry(index: Int, argbColor: Int): Boolean {
+            updatedPaletteIdx = index
+            return true
+        }
+
+        var clearCelCalls = 0
+        var renamedTo: String? = null
+        var lastLocked: Boolean? = null
+        var lastColorMode: Int? = null
+        var updatedPaletteIdx: Int? = null
 
         override fun undo(): Boolean {
             undoCalls++
@@ -173,6 +201,30 @@ class McpProtocolTest {
         assertTrue(names.contains("set_frame_duration"))
         assertTrue(names.contains("set_layer_blend_mode"))
         assertTrue(names.contains("undo"))
+
+        // Track A & B parity tools (v0.5.0)
+        val expectedNewTools = listOf(
+            "magic_wand_select",
+            "lasso_select",
+            "move_layer",
+            "duplicate_layer",
+            "merge_layer_down",
+            "delete_layer",
+            "rename_layer",
+            "set_layer_locked",
+            "delete_frame",
+            "clear_cel",
+            "unlink_cel",
+            "resize_canvas",
+            "upscale_2x_epx",
+            "convert_color_mode",
+            "replace_color",
+            "update_palette_entry"
+        )
+        expectedNewTools.forEach { toolName ->
+            assertTrue("Missing tool $toolName", names.contains(toolName))
+        }
+        assertEquals(42, names.size)
     }
 
     @Test
@@ -235,5 +287,55 @@ class McpProtocolTest {
         )!!
         assertFalse(JSONObject(imgReply).getJSONObject("result").getBoolean("isError"))
         assertEquals(7, target.drawCalls)
+
+        val wandReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"magic_wand_select","arguments":{"x":2,"y":3,"contiguous":false}}}"""
+        )!!
+        assertFalse(JSONObject(wandReply).getJSONObject("result").getBoolean("isError"))
+
+        val lassoReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"lasso_select","arguments":{"points":[{"x":0,"y":0},{"x":4,"y":0},{"x":2,"y":4}]}}}"""
+        )!!
+        assertFalse(JSONObject(lassoReply).getJSONObject("result").getBoolean("isError"))
+
+        val renameReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"rename_layer","arguments":{"layerIndex":0,"name":"Ink"}}}"""
+        )!!
+        assertFalse(JSONObject(renameReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals("Ink", target.renamedTo)
+
+        val lockReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"set_layer_locked","arguments":{"layerIndex":0,"locked":true}}}"""
+        )!!
+        assertFalse(JSONObject(lockReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(true, target.lastLocked)
+
+        val clearCelReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"clear_cel","arguments":{"frameIndex":0,"layerIndex":0}}}"""
+        )!!
+        assertFalse(JSONObject(clearCelReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(1, target.clearCelCalls)
+
+        val epxReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"upscale_2x_epx","arguments":{}}}"""
+        )!!
+        assertFalse(JSONObject(epxReply).getJSONObject("result").getBoolean("isError"))
+
+        val modeReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"convert_color_mode","arguments":{"colorMode":"indexed"}}}"""
+        )!!
+        assertFalse(JSONObject(modeReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(1, target.lastColorMode)
+
+        val repReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"replace_color","arguments":{"fromColor":"#FF0000","toColor":"#00FF00","allFrames":true,"allLayers":true}}}"""
+        )!!
+        assertFalse(JSONObject(repReply).getJSONObject("result").getBoolean("isError"))
+
+        val palUpdReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"update_palette_entry","arguments":{"index":2,"color":"#112233"}}}"""
+        )!!
+        assertFalse(JSONObject(palUpdReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(2, target.updatedPaletteIdx)
     }
 }

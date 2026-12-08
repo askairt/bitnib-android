@@ -3,6 +3,7 @@ package com.bitnib.studio.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,21 +14,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -36,14 +42,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -56,6 +70,14 @@ fun TimelineLayersSheet(
     val info = vm.spriteInfo
     val activeLayerObj = info.layers.getOrNull(info.activeLayer)
     val activeFrameObj = info.frames.getOrNull(info.activeFrame)
+    val celMap = remember(info.cels) { info.cels.associateBy { it.layer to it.frame } }
+    val activeCel = celMap[info.activeLayer to info.activeFrame]
+    val matrixHScroll = rememberScrollState()
+
+    var renamingLayerIndex by remember { mutableStateOf<Int?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
+    var showAddTagDialog by remember { mutableStateOf(false) }
+
     val blendModes = listOf(
         0 to "Normal",
         1 to "Multiply",
@@ -78,13 +100,21 @@ fun TimelineLayersSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // Timeline header
+            // Header: Frames & Layers + Quick Playback / Ghost / Add Frame
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Frames (${info.frameCount})", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Timeline (${info.layerCount}L × ${info.frameCount}F)",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(
                         selected = vm.canvasConfig.onionMode > 0,
@@ -96,7 +126,7 @@ fun TimelineLayersSheet(
                                     2 -> "Onion"
                                     else -> "Ghost:Off"
                                 },
-                                fontSize = 12.sp
+                                fontSize = 11.sp
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
@@ -104,77 +134,248 @@ fun TimelineLayersSheet(
                             selectedLabelColor = StudioColors.AccentMcp
                         )
                     )
-                    Spacer(Modifier.width(6.dp))
-                    IconButton(onClick = { vm.togglePlayback() }) {
+                    IconButton(onClick = { vm.togglePlayback() }, modifier = Modifier.size(34.dp)) {
                         Icon(
                             imageVector = if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = "Play/Pause",
                             tint = StudioColors.AccentPrimary
                         )
                     }
-                    IconButton(onClick = { vm.addFrame(copyActive = false) }) {
+                    IconButton(onClick = { vm.addFrame(copyActive = false) }, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Default.Add, contentDescription = "Add blank frame")
                     }
-                    IconButton(onClick = { vm.addFrame(copyActive = true) }) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate frame")
+                    IconButton(onClick = { vm.addFrame(copyActive = true) }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate frame", modifier = Modifier.size(18.dp))
                     }
                 }
             }
 
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+            Spacer(Modifier.height(6.dp))
+
+            // Compact Layer x Frame Cel Matrix (pinned left layer controls + synced horizontal frame scroll)
+            val layersTopDown = info.layers.reversed()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(StudioColors.Bg)
+                    .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
+                    .padding(6.dp)
             ) {
-                items(info.frames) { frame ->
-                    val active = frame.index == info.activeFrame
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                // Pinned Left Column: Header + Layers
+                Column(modifier = Modifier.width(126.dp)) {
+                    Box(
+                        contentAlignment = Alignment.CenterStart,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) StudioColors.AccentPrimary.copy(alpha = 0.22f) else StudioColors.PanelElevated)
-                            .border(
-                                1.dp,
-                                if (active) StudioColors.AccentPrimary else StudioColors.Border,
-                                RoundedCornerShape(8.dp)
-                            )
-                            .clickable { vm.selectFrame(frame.index) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .padding(horizontal = 4.dp)
                     ) {
                         Text(
-                            "F${frame.index + 1}",
-                            fontWeight = FontWeight.Bold,
-                            color = if (active) StudioColors.AccentPrimary else StudioColors.TextPrimary,
-                            fontSize = 13.sp
-                        )
-                        Text(
-                            "${frame.durationMs}ms",
+                            "Layer \\ Frame",
                             fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
                             color = StudioColors.TextMuted
                         )
-                        if (info.frameCount > 1 && active) {
-                            Spacer(Modifier.height(4.dp))
+                    }
+                    layersTopDown.forEach { layer ->
+                        val isLayerActive = layer.index == info.activeLayer
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .padding(vertical = 1.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (isLayerActive) StudioColors.AccentPrimary.copy(alpha = 0.16f)
+                                    else StudioColors.PanelElevated
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isLayerActive) StudioColors.AccentPrimary else StudioColors.Border,
+                                    RoundedCornerShape(6.dp)
+                                )
+                                .clickable { vm.selectLayer(layer.index) }
+                                .padding(horizontal = 4.dp)
+                        ) {
                             Icon(
-                                Icons.Default.Delete,
-                                contentDescription = "Delete frame",
+                                imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = "Toggle visibility",
+                                tint = if (layer.visible) StudioColors.TextPrimary else StudioColors.TextMuted,
                                 modifier = Modifier
                                     .size(16.dp)
-                                    .clickable { vm.deleteFrame(frame.index) },
-                                tint = StudioColors.StatusErr
+                                    .clickable { vm.toggleLayerVisibility(layer.index) }
                             )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = if (layer.locked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                contentDescription = "Toggle lock",
+                                tint = if (layer.locked) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable { vm.toggleLayerLocked(layer.index) }
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = layer.name,
+                                fontSize = 11.sp,
+                                fontWeight = if (isLayerActive) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isLayerActive) StudioColors.TextPrimary else StudioColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                // Horizontally Scrollable Frame Columns
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(matrixHScroll)
+                ) {
+                    // Frame Column Headers
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        info.frames.forEach { frame ->
+                            val isFrameActive = frame.index == info.activeFrame
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .width(34.dp)
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        if (isFrameActive) StudioColors.AccentPrimary.copy(alpha = 0.2f)
+                                        else StudioColors.Panel
+                                    )
+                                    .clickable { vm.selectFrame(frame.index) }
+                            ) {
+                                Text(
+                                    text = "F${frame.index + 1}",
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isFrameActive) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isFrameActive) StudioColors.AccentPrimary else StudioColors.TextMuted
+                                )
+                            }
+                        }
+                    }
+
+                    // Layer x Frame Cells
+                    layersTopDown.forEach { layer ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            info.frames.forEach { frame ->
+                                val isActiveCell = layer.index == info.activeLayer && frame.index == info.activeFrame
+                                val cel = celMap[layer.index to frame.index]
+                                val isLinked = (cel?.linkedFrame ?: -1) >= 0
+                                val hasPixels = cel?.hasPixels == true
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(width = 34.dp, height = 30.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            when {
+                                                isActiveCell -> StudioColors.AccentPrimary.copy(alpha = 0.24f)
+                                                isLinked -> StudioColors.AccentMcp.copy(alpha = 0.14f)
+                                                else -> StudioColors.PanelElevated
+                                            }
+                                        )
+                                        .border(
+                                            width = if (isActiveCell) 1.5.dp else 1.dp,
+                                            color = when {
+                                                isActiveCell -> StudioColors.AccentPrimary
+                                                isLinked -> StudioColors.AccentMcp.copy(alpha = 0.7f)
+                                                else -> StudioColors.Border
+                                            },
+                                            shape = RoundedCornerShape(6.dp)
+                                        )
+                                        .clickable { vm.selectLayerFrame(layer.index, frame.index) }
+                                ) {
+                                    when {
+                                        isLinked -> Icon(
+                                            imageVector = Icons.Default.Link,
+                                            contentDescription = "Linked cel",
+                                            tint = StudioColors.AccentMcp,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        hasPixels -> Box(
+                                            modifier = Modifier
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (isActiveCell) StudioColors.AccentPrimary
+                                                    else StudioColors.TextPrimary
+                                                )
+                                        )
+                                        else -> Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .border(1.2.dp, StudioColors.TextMuted.copy(alpha = 0.6f), CircleShape)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
             Spacer(Modifier.height(8.dp))
+
+            // Active Cel Action Row
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    "Cel L${info.activeLayer + 1}·F${info.activeFrame + 1}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = StudioColors.TextMuted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    QuickTogglePill("Clear", false) {
+                        vm.clearCel(info.activeFrame, info.activeLayer)
+                    }
+                    if (info.activeFrame > 0 && (activeCel?.linkedFrame ?: -1) < 0) {
+                        QuickTogglePill("Link Prev", false) {
+                            vm.linkCel(info.activeFrame - 1, info.activeFrame, info.activeLayer)
+                        }
+                    }
+                    if ((activeCel?.linkedFrame ?: -1) >= 0) {
+                        QuickTogglePill("Unlink", true) {
+                            vm.unlinkCel(info.activeFrame, info.activeLayer)
+                        }
+                    }
+                    if (info.frameCount > 1) {
+                        QuickTogglePill("Del Frame", false) {
+                            vm.deleteFrame(info.activeFrame)
+                        }
+                    }
+                }
+            }
+
+            // Frame Duration + Tags Header
             if (activeFrameObj != null) {
+                Spacer(Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "Frame ${activeFrameObj.index + 1} Duration: ${activeFrameObj.durationMs}ms",
+                        "F${activeFrameObj.index + 1} Duration: ${activeFrameObj.durationMs}ms",
                         fontSize = 12.sp,
                         color = StudioColors.TextMuted
                     )
@@ -186,7 +387,7 @@ fun TimelineLayersSheet(
                             vm.setFrameDuration(activeFrameObj.index, (activeFrameObj.durationMs + 20).coerceAtMost(5000))
                         }
                         QuickTogglePill("+ Tag", false) {
-                            vm.addTag("anim_${info.tags.size + 1}", 0, info.frameCount - 1)
+                            showAddTagDialog = true
                         }
                     }
                 }
@@ -197,20 +398,35 @@ fun TimelineLayersSheet(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(info.tags.indices.toList()) { ti ->
                         val t = info.tags[ti]
+                        val selectedTag = vm.activeTagIndex == ti
+                        val dirGlyph = when (t.direction) {
+                            1 -> "←"
+                            2 -> "↔"
+                            else -> "→"
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(StudioColors.AccentMcp.copy(alpha = 0.16f))
-                                .border(1.dp, StudioColors.AccentMcp, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .background(
+                                    if (selectedTag) StudioColors.AccentMcp.copy(alpha = 0.28f)
+                                    else StudioColors.PanelElevated
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selectedTag) StudioColors.AccentMcp else StudioColors.Border,
+                                    RoundedCornerShape(6.dp)
+                                )
+                                .clickable { vm.selectPlaybackTag(ti) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                "${t.name} (${t.fromFrame + 1}-${t.toFrame + 1})",
+                                "${t.name} F${t.fromFrame + 1}–F${t.toFrame + 1} $dirGlyph",
                                 fontSize = 11.sp,
-                                color = StudioColors.AccentMcp
+                                fontWeight = if (selectedTag) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selectedTag) StudioColors.AccentMcp else StudioColors.TextPrimary
                             )
-                            Spacer(Modifier.width(4.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 "×",
                                 fontSize = 12.sp,
@@ -223,21 +439,24 @@ fun TimelineLayersSheet(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = StudioColors.Border)
             Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = StudioColors.Border)
+            Spacer(Modifier.height(8.dp))
 
-            // Layers header
+            // Active Layer Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Layers (${info.layerCount})", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                }
+                Text(
+                    activeLayerObj?.let { "Layer: ${it.name}" } ?: "Layers (${info.layerCount})",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
                 OutlinedButton(onClick = { vm.addLayer() }) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -273,75 +492,27 @@ fun TimelineLayersSheet(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    QuickTogglePill("Up ↑", false) { vm.moveLayer(activeLayerObj.index, +1) }
-                    QuickTogglePill("Down ↓", false) { vm.moveLayer(activeLayerObj.index, -1) }
-                    QuickTogglePill("Dup", false) { vm.duplicateLayer(activeLayerObj.index) }
-                    if (activeLayerObj.index > 0 && info.layerCount > 1) {
-                        QuickTogglePill("Merge ↓", false) { vm.mergeLayerDown(activeLayerObj.index) }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        QuickTogglePill("Rename", false) {
+                            renamingLayerIndex = activeLayerObj.index
+                            renameDraft = activeLayerObj.name
+                        }
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp)
-            ) {
-                items(info.layers.reversed()) { layer ->
-                    val active = layer.index == info.activeLayer
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) StudioColors.AccentPrimary.copy(alpha = 0.16f) else StudioColors.PanelElevated)
-                            .border(
-                                1.dp,
-                                if (active) StudioColors.AccentPrimary else StudioColors.Border,
-                                RoundedCornerShape(8.dp)
-                            )
-                            .clickable { vm.selectLayer(layer.index) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        IconButton(
-                            onClick = { vm.toggleLayerVisibility(layer.index) },
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = "Toggle visibility",
-                                tint = if (layer.visible) StudioColors.TextPrimary else StudioColors.TextMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
+                    item {
+                        QuickTogglePill(if (activeLayerObj.locked) "Unlock" else "Lock", activeLayerObj.locked) {
+                            vm.toggleLayerLocked(activeLayerObj.index)
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                layer.name,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                "Opacity ${((layer.opacity / 255f) * 100).toInt()}%",
-                                fontSize = 11.sp,
-                                color = StudioColors.TextMuted
-                            )
-                        }
-                        if (info.layerCount > 1) {
-                            IconButton(
-                                onClick = { vm.removeLayer(layer.index) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = "Delete layer",
-                                    tint = StudioColors.TextMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                    }
+                    item { QuickTogglePill("Up ↑", false) { vm.moveLayer(activeLayerObj.index, +1) } }
+                    item { QuickTogglePill("Down ↓", false) { vm.moveLayer(activeLayerObj.index, -1) } }
+                    item { QuickTogglePill("Dup", false) { vm.duplicateLayer(activeLayerObj.index) } }
+                    if (activeLayerObj.index > 0 && info.layerCount > 1) {
+                        item { QuickTogglePill("Merge ↓", false) { vm.mergeLayerDown(activeLayerObj.index) } }
+                    }
+                    if (info.layerCount > 1) {
+                        item {
+                            QuickTogglePill("Delete", false) { vm.removeLayer(activeLayerObj.index) }
                         }
                     }
                 }
@@ -349,4 +520,122 @@ fun TimelineLayersSheet(
             Spacer(Modifier.height(16.dp))
         }
     }
+
+    val layerToRename = renamingLayerIndex
+    if (layerToRename != null) {
+        AlertDialog(
+            onDismissRequest = { renamingLayerIndex = null },
+            containerColor = StudioColors.Panel,
+            title = { Text("Rename Layer") },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it },
+                    label = { Text("Layer name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.renameLayer(layerToRename, renameDraft)
+                        renamingLayerIndex = null
+                    },
+                    enabled = renameDraft.isNotBlank()
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingLayerIndex = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showAddTagDialog) {
+        AddTagDialog(
+            defaultName = "anim_${info.tags.size + 1}",
+            maxFrameIndex = (info.frameCount - 1).coerceAtLeast(0),
+            defaultFrom = info.activeFrame,
+            defaultTo = (info.frameCount - 1).coerceAtLeast(info.activeFrame),
+            onAdd = { name, from, to, dir ->
+                vm.addTag(name, from, to, dir)
+                showAddTagDialog = false
+            },
+            onDismiss = { showAddTagDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun AddTagDialog(
+    defaultName: String,
+    maxFrameIndex: Int,
+    defaultFrom: Int,
+    defaultTo: Int,
+    onAdd: (name: String, fromFrame: Int, toFrame: Int, direction: Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember { mutableStateOf(defaultName) }
+    var fromText by remember { mutableStateOf((defaultFrom + 1).toString()) }
+    var toText by remember { mutableStateOf((defaultTo + 1).toString()) }
+    var direction by remember { mutableIntStateOf(0) }
+    val dirs = listOf(0 to "Forward →", 1 to "Reverse ←", 2 to "Ping-Pong ↔")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.Panel,
+        title = { Text("New Animation Tag") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Tag name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = fromText,
+                        onValueChange = { fromText = it.filter(Char::isDigit) },
+                        label = { Text("From (1..${maxFrameIndex + 1})") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = toText,
+                        onValueChange = { toText = it.filter(Char::isDigit) },
+                        label = { Text("To (1..${maxFrameIndex + 1})") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    dirs.forEach { (id, label) ->
+                        QuickTogglePill(label, direction == id) {
+                            direction = id
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val f0 = ((fromText.toIntOrNull() ?: 1) - 1).coerceIn(0, maxFrameIndex)
+                val f1 = ((toText.toIntOrNull() ?: (maxFrameIndex + 1)) - 1).coerceIn(f0, maxFrameIndex)
+                onAdd(name.ifBlank { defaultName }, f0, f1, direction)
+            }) {
+                Text("Add Tag")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }

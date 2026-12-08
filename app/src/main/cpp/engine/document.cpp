@@ -249,14 +249,52 @@ std::string SpriteDocument::toInfoJson() const {
     os << "\"layers\":[";
     for (size_t i = 0; i < layers.size(); ++i) {
         if (i > 0) os << ",";
+        bool locked = (layers[i].flags & 2) == 0;
         os << "{\"index\":" << i
            << ",\"name\":\"" << escapeJson(layers[i].name) << "\""
            << ",\"visible\":" << (layers[i].visible ? "true" : "false")
            << ",\"opacity\":" << static_cast<int>(layers[i].opacity)
            << ",\"blendMode\":" << static_cast<int>(layers[i].blendMode)
            << ",\"isGroup\":" << (layers[i].isGroup ? "true" : "false")
+           << ",\"locked\":" << (locked ? "true" : "false")
            << ",\"childLevel\":" << layers[i].childLevel
            << "}";
+    }
+    os << "],";
+
+    os << "\"cels\":[";
+    bool firstCel = true;
+    for (size_t f = 0; f < frames.size(); ++f) {
+        for (int li = 0; li < static_cast<int>(layers.size()); ++li) {
+            auto it = frames[f].cels.find(li);
+            if (it == frames[f].cels.end()) continue;
+            const Cel& cel = it->second;
+            bool hasPixels = false;
+            if (cel.linkedFrame >= 0) {
+                hasPixels = true;
+            } else if (colorMode == ColorMode::RGBA) {
+                for (uint32_t p : cel.rgba) {
+                    if (rgbaA(p) > 0) {
+                        hasPixels = true;
+                        break;
+                    }
+                }
+            } else {
+                for (uint8_t idx : cel.indexed) {
+                    if (idx != transparentIndex) {
+                        hasPixels = true;
+                        break;
+                    }
+                }
+            }
+            if (!firstCel) os << ",";
+            firstCel = false;
+            os << "{\"layer\":" << li
+               << ",\"frame\":" << f
+               << ",\"linkedFrame\":" << cel.linkedFrame
+               << ",\"hasPixels\":" << (hasPixels ? "true" : "false")
+               << "}";
+        }
     }
     os << "],";
 

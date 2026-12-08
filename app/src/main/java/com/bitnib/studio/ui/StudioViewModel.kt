@@ -18,6 +18,7 @@ import com.bitnib.studio.mcp.McpBridgeService
 import com.bitnib.studio.mcp.McpBridgeState
 import com.bitnib.studio.mcp.McpLogEntry
 import com.bitnib.studio.storage.AutosaveManager
+import com.bitnib.studio.storage.PaletteCodec
 import com.bitnib.studio.storage.StorageExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,9 @@ class StudioViewModel {
         private set
 
     var isPlaying by mutableStateOf(false)
+        private set
+
+    var activeTagIndex by mutableStateOf<Int?>(null)
         private set
 
     var mcpState by mutableStateOf(McpBridgeService.state.value)
@@ -231,6 +235,38 @@ class StudioViewModel {
         statusMessage = "Added ${rampArgb.size}-step shading ramp"
     }
 
+    fun convertColorMode(indexed: Boolean) {
+        if (NativeEngine.convertColorMode(if (indexed) 1 else 0)) {
+            statusMessage = if (indexed) "Converted to Indexed" else "Converted to RGBA"
+        }
+    }
+
+    fun replaceColor(fromArgb: Int, toArgb: Int, allFrames: Boolean, allLayers: Boolean) {
+        val count = NativeEngine.replaceColor(fromArgb, toArgb, allFrames, allLayers)
+        statusMessage = if (count > 0) "Replaced $count px" else "No matching pixels"
+    }
+
+    fun updatePaletteEntry(index: Int, argbColor: Int) {
+        if (NativeEngine.updatePaletteEntry(index, argbColor)) {
+            statusMessage = "Updated palette #$index"
+        }
+    }
+
+    fun importPaletteText(text: String) {
+        val colors = PaletteCodec.parsePalette(text)
+        if (colors.isEmpty()) {
+            statusMessage = "No valid colors found in palette"
+            return
+        }
+        NativeEngine.setPalette(colors)
+        statusMessage = "Imported ${colors.size} colors"
+    }
+
+    fun exportPaletteGpl(name: String = "Bitnib Palette"): String {
+        val colors = spriteInfo.paletteHex.map { parseHexToArgbInt(it) }.toIntArray()
+        return PaletteCodec.encodeGpl(name, colors)
+    }
+
     fun flipSelection(horizontal: Boolean) {
         NativeEngine.flipSelection(horizontal)
     }
@@ -282,6 +318,7 @@ class StudioViewModel {
 
     fun newSprite(width: Int, height: Int, indexed: Boolean) {
         stopPlayback()
+        activeTagIndex = null
         NativeEngine.newSprite(width, height, if (indexed) 1 else 0)
         statusMessage = "New ${width}x${height} sprite"
     }
@@ -362,16 +399,72 @@ class StudioViewModel {
         NativeEngine.setFrameDuration(index, durationMs)
     }
 
-    fun addTag(name: String, fromFrame: Int, toFrame: Int) {
-        NativeEngine.addTag(name, fromFrame, toFrame, 0)
+    fun addTag(name: String, fromFrame: Int, toFrame: Int, direction: Int = 0) {
+        NativeEngine.addTag(name, fromFrame, toFrame, direction)
     }
 
     fun deleteTag(tagIndex: Int) {
-        NativeEngine.deleteTag(tagIndex)
+        if (NativeEngine.deleteTag(tagIndex)) {
+            activeTagIndex = when {
+                activeTagIndex == tagIndex -> null
+                activeTagIndex != null && activeTagIndex!! > tagIndex -> activeTagIndex!! - 1
+                else -> activeTagIndex
+            }
+        }
     }
 
     fun selectFrame(index: Int) {
         NativeEngine.setActiveLayerFrame(spriteInfo.activeLayer, index)
+    }
+
+    fun selectLayerFrame(layerIndex: Int, frameIndex: Int) {
+        NativeEngine.setActiveLayerFrame(layerIndex, frameIndex)
+    }
+
+    fun clearCel(frameIndex: Int, layerIndex: Int) {
+        if (NativeEngine.clearCel(frameIndex, layerIndex)) {
+            statusMessage = "Cleared cel L${layerIndex + 1}·F${frameIndex + 1}"
+        }
+    }
+
+    fun linkCel(srcFrame: Int, dstFrame: Int, layerIndex: Int) {
+        if (NativeEngine.linkCel(srcFrame, dstFrame, layerIndex)) {
+            statusMessage = "Linked F${dstFrame + 1} → F${srcFrame + 1}"
+        }
+    }
+
+    fun unlinkCel(frameIndex: Int, layerIndex: Int) {
+        if (NativeEngine.unlinkCel(frameIndex, layerIndex)) {
+            statusMessage = "Unlinked cel L${layerIndex + 1}·F${frameIndex + 1}"
+        }
+    }
+
+    fun renameLayer(layerIndex: Int, name: String) {
+        if (NativeEngine.renameLayer(layerIndex, name)) {
+            statusMessage = "Renamed layer to ${name.trim()}"
+        }
+    }
+
+    fun toggleLayerLocked(layerIndex: Int) {
+        val curLocked = spriteInfo.layers.getOrNull(layerIndex)?.locked ?: false
+        if (NativeEngine.setLayerLocked(layerIndex, !curLocked)) {
+            statusMessage = if (!curLocked) "Locked L${layerIndex + 1}" else "Unlocked L${layerIndex + 1}"
+        }
+    }
+
+    fun selectPlaybackTag(tagIndex: Int?) {
+        if (tagIndex == null || activeTagIndex == tagIndex) {
+            activeTagIndex = null
+            return
+        }
+        val tag = spriteInfo.tags.getOrNull(tagIndex)
+        if (tag == null) {
+            activeTagIndex = null
+            return
+        }
+        activeTagIndex = tagIndex
+        val jumpFrame = if (tag.direction == 1) tag.toFrame else tag.fromFrame
+        NativeEngine.setActiveLayerFrame(spriteInfo.activeLayer, jumpFrame)
     }
 
     fun togglePlayback() {
@@ -385,12 +478,44 @@ class StudioViewModel {
         }
         isPlaying = true
         playJob = scope.launch {
+            var pingDir = 1
             while (isActive && isPlaying) {
                 val info = NativeEngine.getSpriteInfo()
                 if (info.frameCount <= 1) break
-                val next = (info.activeFrame + 1) % info.frameCount
                 val dur = info.frames.getOrNull(info.activeFrame)?.durationMs?.toLong() ?: 100L
                 delay(dur.coerceAtLeast(30L))
+                val tag = activeTagIndex?.let { info.tags.getOrNull(it) }
+                val next = if (tag != null) {
+                    val f0 = tag.fromFrame.coerceIn(0, info.frameCount - 1)
+                    val f1 = tag.toFrame.coerceIn(f0, info.frameCount - 1)
+                    if (f0 == f1) {
+                        f0
+                    } else {
+                        when (tag.direction) {
+                            1 -> { // Reverse
+                                val prev = info.activeFrame - 1
+                                if (prev < f0 || info.activeFrame > f1 || info.activeFrame < f0) f1 else prev
+                            }
+                            2 -> { // Ping-pong
+                                var candidate = info.activeFrame + pingDir
+                                if (candidate > f1) {
+                                    pingDir = -1
+                                    candidate = (f1 - 1).coerceAtLeast(f0)
+                                } else if (candidate < f0) {
+                                    pingDir = 1
+                                    candidate = (f0 + 1).coerceAtMost(f1)
+                                }
+                                candidate
+                            }
+                            else -> { // Forward
+                                val n = info.activeFrame + 1
+                                if (n > f1 || info.activeFrame < f0) f0 else n
+                            }
+                        }
+                    }
+                } else {
+                    (info.activeFrame + 1) % info.frameCount
+                }
                 NativeEngine.setActiveLayerFrame(info.activeLayer, next)
             }
         }

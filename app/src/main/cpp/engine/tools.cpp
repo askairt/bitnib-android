@@ -257,7 +257,7 @@ void beginStroke(SpriteDocument& doc,
                  ToolMode mode,
                  uint32_t colorAbgr,
                  const DrawOptions& opts) {
-    if (!validActiveTarget(doc)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return;
 
     undo.pushSnapshot(doc);
     session.active = true;
@@ -319,7 +319,7 @@ void drawPixelBatch(SpriteDocument& doc,
                     const std::vector<std::pair<int, int>>& points,
                     const std::vector<uint32_t>& colorsAbgr,
                     const DrawOptions& opts) {
-    if (!validActiveTarget(doc) || points.empty()) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc) || points.empty()) return;
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
     for (size_t i = 0; i < points.size(); ++i) {
@@ -335,7 +335,7 @@ void drawLineCmd(SpriteDocument& doc,
                  uint32_t colorAbgr,
                  bool erase,
                  const DrawOptions& opts) {
-    if (!validActiveTarget(doc)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return;
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
     std::vector<std::pair<int, int>> pts;
@@ -353,7 +353,7 @@ void drawRectCmd(SpriteDocument& doc,
                  bool filled,
                  bool erase,
                  const DrawOptions& opts) {
-    if (!validActiveTarget(doc)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return;
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
     int minX = std::min(x0, x1);
@@ -378,7 +378,7 @@ void drawEllipseCmd(SpriteDocument& doc,
                     bool filled,
                     bool erase,
                     const DrawOptions& opts) {
-    if (!validActiveTarget(doc)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return;
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
 
@@ -424,7 +424,7 @@ void floodFillCmd(SpriteDocument& doc,
                   uint32_t colorAbgr,
                   bool contiguous,
                   const DrawOptions& opts) {
-    if (!validActiveTarget(doc)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return;
     if (x < 0 || y < 0 || x >= doc.width || y >= doc.height) return;
 
     undo.pushSnapshot(doc);
@@ -478,7 +478,7 @@ void applyOutlineCmd(SpriteDocument& doc,
                      UndoManager& undo,
                      uint32_t outlineAbgr,
                      bool eightWay) {
-    if (!validActiveTarget(doc)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return;
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
     Cel copy = cel;
@@ -539,7 +539,7 @@ void rotSpriteCelCmd(SpriteDocument& doc,
                      UndoManager& undo,
                      float angleDegrees,
                      const SelectionRect& sel) {
-    if (!validActiveTarget(doc)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return;
     SelectionRect region = sel.active ? clampSelection(doc, sel)
                                       : SelectionRect{0, 0, doc.width, doc.height, true};
     if (region.w <= 0 || region.h <= 0) return;
@@ -624,7 +624,7 @@ void moveSelectionCmd(SpriteDocument& doc,
                       SelectionRect& sel,
                       int dx,
                       int dy) {
-    if (!validActiveTarget(doc) || !sel.active || (dx == 0 && dy == 0)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc) || !sel.active || (dx == 0 && dy == 0)) return;
     SelectionRect region = clampSelection(doc, sel);
     if (region.w <= 0 || region.h <= 0) return;
 
@@ -657,7 +657,7 @@ void flipSelectionCmd(SpriteDocument& doc,
                       UndoManager& undo,
                       SelectionRect& sel,
                       bool horizontal) {
-    if (!validActiveTarget(doc)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return;
     SelectionRect region = sel.active ? clampSelection(doc, sel)
                                       : SelectionRect{0, 0, doc.width, doc.height, true, {}};
     if (region.w <= 0 || region.h <= 0) return;
@@ -736,7 +736,7 @@ bool pasteClipboardCmd(SpriteDocument& doc,
                        const ClipboardBuffer& clip,
                        int dstX,
                        int dstY) {
-    if (!validActiveTarget(doc) || clip.empty()) return false;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc) || clip.empty()) return false;
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
     for (int y = 0; y < clip.h; ++y) {
@@ -753,7 +753,7 @@ bool pasteClipboardCmd(SpriteDocument& doc,
 void deleteSelectionCmd(SpriteDocument& doc,
                         UndoManager& undo,
                         const SelectionRect& sel) {
-    if (!validActiveTarget(doc)) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return;
     SelectionRect region = sel.active ? clampSelection(doc, sel)
                                       : SelectionRect{0, 0, doc.width, doc.height, true, {}};
     if (region.w <= 0 || region.h <= 0) return;
@@ -774,7 +774,7 @@ bool stampClipboardCmd(SpriteDocument& doc,
                        int cx,
                        int cy,
                        const DrawOptions& opts) {
-    if (!validActiveTarget(doc) || clip.empty()) return false;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc) || clip.empty()) return false;
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
     int ox = cx - clip.w / 2;
@@ -808,7 +808,7 @@ void blitRgbaCmd(SpriteDocument& doc,
                  int w,
                  int h,
                  const std::vector<uint32_t>& abgrPixels) {
-    if (!validActiveTarget(doc) || w <= 0 || h <= 0) return;
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc) || w <= 0 || h <= 0) return;
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
     for (int y = 0; y < h; ++y) {
@@ -1178,6 +1178,163 @@ bool upscale2xEpxCmd(SpriteDocument& doc, UndoManager& undo) {
     }
     doc.width = nw;
     doc.height = nh;
+    return true;
+}
+
+bool isActiveLayerLocked(const SpriteDocument& doc) {
+    if (doc.activeLayer < 0 || doc.activeLayer >= static_cast<int>(doc.layers.size())) {
+        return false;
+    }
+    return (doc.layers[doc.activeLayer].flags & 2) == 0;
+}
+
+bool clearCelCmd(SpriteDocument& doc, UndoManager& undo, int frameIndex, int layerIndex) {
+    if (frameIndex < 0 || frameIndex >= static_cast<int>(doc.frames.size())) return false;
+    if (layerIndex < 0 || layerIndex >= static_cast<int>(doc.layers.size())) return false;
+    if ((doc.layers[layerIndex].flags & 2) == 0) return false;
+    auto& cels = doc.frames[frameIndex].cels;
+    if (cels.find(layerIndex) == cels.end()) return false;
+    undo.pushSnapshot(doc);
+    cels.erase(layerIndex);
+    return true;
+}
+
+bool unlinkCelCmd(SpriteDocument& doc, UndoManager& undo, int frameIndex, int layerIndex) {
+    if (frameIndex < 0 || frameIndex >= static_cast<int>(doc.frames.size())) return false;
+    if (layerIndex < 0 || layerIndex >= static_cast<int>(doc.layers.size())) return false;
+    if ((doc.layers[layerIndex].flags & 2) == 0) return false;
+    auto& cels = doc.frames[frameIndex].cels;
+    auto it = cels.find(layerIndex);
+    if (it == cels.end() || it->second.linkedFrame < 0) return false;
+
+    const Cel* resolved = doc.resolveCel(frameIndex, layerIndex);
+    undo.pushSnapshot(doc);
+    Cel copy = resolved ? *resolved : Cel{};
+    copy.linkedFrame = -1;
+    doc.frames[frameIndex].cels[layerIndex] = std::move(copy);
+    return true;
+}
+
+bool renameLayerCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex, const std::string& newName) {
+    if (layerIndex < 0 || layerIndex >= static_cast<int>(doc.layers.size())) return false;
+    size_t start = newName.find_first_not_of(" \t\r\n");
+    if (start == std::string::npos) return false;
+    size_t end = newName.find_last_not_of(" \t\r\n");
+    std::string trimmed = newName.substr(start, end - start + 1);
+    if (trimmed.empty() || trimmed == doc.layers[layerIndex].name) return false;
+    undo.pushSnapshot(doc);
+    doc.layers[layerIndex].name = std::move(trimmed);
+    return true;
+}
+
+bool setLayerLockedCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex, bool locked) {
+    if (layerIndex < 0 || layerIndex >= static_cast<int>(doc.layers.size())) return false;
+    uint16_t curFlags = doc.layers[layerIndex].flags;
+    uint16_t nextFlags = locked ? static_cast<uint16_t>(curFlags & ~2u) : static_cast<uint16_t>(curFlags | 2u);
+    if (nextFlags == curFlags) return true;
+    undo.pushSnapshot(doc);
+    doc.layers[layerIndex].flags = nextFlags;
+    return true;
+}
+
+bool convertColorModeCmd(SpriteDocument& doc, UndoManager& undo, ColorMode targetMode) {
+    if (doc.colorMode == targetMode) return false;
+    undo.pushSnapshot(doc);
+
+    if (targetMode == ColorMode::INDEXED) {
+        if (doc.palette.empty()) {
+            doc.initDefaultPalette();
+        }
+        doc.transparentIndex = 0;
+        if (!doc.palette.empty() && rgbaA(doc.palette[0]) > 0 && doc.palette.size() < 256) {
+            doc.palette.insert(doc.palette.begin(), 0x00000000u);
+        }
+        // Switch colorMode before calling findNearestPaletteIndex so transparentIndex is skipped.
+        doc.colorMode = ColorMode::INDEXED;
+        for (auto& frame : doc.frames) {
+            for (auto& kv : frame.cels) {
+                Cel& cel = kv.second;
+                if (cel.linkedFrame >= 0 || cel.isEmpty()) continue;
+                size_t pxCount = static_cast<size_t>(cel.w) * cel.h;
+                std::vector<uint8_t> idxBuf(pxCount, doc.transparentIndex);
+                for (size_t i = 0; i < pxCount && i < cel.rgba.size(); ++i) {
+                    uint32_t p = cel.rgba[i];
+                    if (rgbaA(p) >= 128) {
+                        idxBuf[i] = doc.findNearestPaletteIndex(p);
+                    }
+                }
+                cel.indexed = std::move(idxBuf);
+                cel.rgba.clear();
+            }
+        }
+    } else {
+        for (auto& frame : doc.frames) {
+            for (auto& kv : frame.cels) {
+                Cel& cel = kv.second;
+                if (cel.linkedFrame >= 0 || cel.isEmpty()) continue;
+                size_t pxCount = static_cast<size_t>(cel.w) * cel.h;
+                std::vector<uint32_t> rgbaBuf(pxCount, 0u);
+                for (int y = 0; y < cel.h; ++y) {
+                    for (int x = 0; x < cel.w; ++x) {
+                        rgbaBuf[static_cast<size_t>(y) * cel.w + x] =
+                            doc.getCelPixelRgba(cel, cel.x + x, cel.y + y);
+                    }
+                }
+                cel.rgba = std::move(rgbaBuf);
+                cel.indexed.clear();
+            }
+        }
+        doc.colorMode = ColorMode::RGBA;
+    }
+    return true;
+}
+
+int replaceColorCmd(SpriteDocument& doc, UndoManager& undo,
+                    uint32_t fromAbgr, uint32_t toAbgr,
+                    bool allFrames, bool allLayers) {
+    if (fromAbgr == toAbgr) return 0;
+    if (!allLayers && (!validActiveTarget(doc) || isActiveLayerLocked(doc))) return 0;
+    if (doc.frames.empty() || doc.layers.empty()) return 0;
+
+    int fStart = allFrames ? 0 : std::clamp(doc.activeFrame, 0, static_cast<int>(doc.frames.size()) - 1);
+    int fEnd = allFrames ? static_cast<int>(doc.frames.size()) - 1 : fStart;
+    int lStart = allLayers ? 0 : std::clamp(doc.activeLayer, 0, static_cast<int>(doc.layers.size()) - 1);
+    int lEnd = allLayers ? static_cast<int>(doc.layers.size()) - 1 : lStart;
+
+    bool pushedUndo = false;
+    int replaced = 0;
+
+    for (int fi = fStart; fi <= fEnd; ++fi) {
+        for (int li = lStart; li <= lEnd; ++li) {
+            if (doc.layers[li].isGroup || (doc.layers[li].flags & 2) == 0) continue;
+            auto it = doc.frames[fi].cels.find(li);
+            if (it == doc.frames[fi].cels.end()) continue;
+            if (it->second.linkedFrame >= 0 || it->second.isEmpty()) continue;
+
+            Cel& cel = it->second;
+            for (int y = cel.y; y < cel.y + cel.h; ++y) {
+                for (int x = cel.x; x < cel.x + cel.w; ++x) {
+                    uint32_t cur = doc.getCelPixelRgba(cel, x, y);
+                    bool match = (cur == fromAbgr) || (rgbaA(cur) == 0 && rgbaA(fromAbgr) == 0);
+                    if (match) {
+                        if (!pushedUndo) {
+                            undo.pushSnapshot(doc);
+                            pushedUndo = true;
+                        }
+                        doc.setCelPixelRgba(cel, x, y, toAbgr);
+                        ++replaced;
+                    }
+                }
+            }
+        }
+    }
+    return replaced;
+}
+
+bool updatePaletteEntryCmd(SpriteDocument& doc, UndoManager& undo, int index, uint32_t newAbgr) {
+    if (index < 0 || index >= static_cast<int>(doc.palette.size())) return false;
+    undo.pushSnapshot(doc);
+    doc.palette[index] = newAbgr;
     return true;
 }
 

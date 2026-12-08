@@ -749,4 +749,84 @@ Java_com_bitnib_studio_engine_NativeEngine_nativeUpscale2xEpx(JNIEnv*, jobject) 
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeClearCel(
+        JNIEnv*, jobject, jint frameIndex, jint layerIndex) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    bool ok = pf::clearCelCmd(e.doc, e.undo, frameIndex, layerIndex);
+    if (ok) e.bumpRevision();
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeUnlinkCel(
+        JNIEnv*, jobject, jint frameIndex, jint layerIndex) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    bool ok = pf::unlinkCelCmd(e.doc, e.undo, frameIndex, layerIndex);
+    if (ok) e.bumpRevision();
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeRenameLayer(
+        JNIEnv* env, jobject, jint layerIndex, jstring name) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    bool ok = pf::renameLayerCmd(e.doc, e.undo, layerIndex, jstringToStd(env, name));
+    if (ok) e.bumpRevision();
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeSetLayerLocked(
+        JNIEnv*, jobject, jint layerIndex, jboolean locked) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    bool ok = pf::setLayerLockedCmd(e.doc, e.undo, layerIndex, locked == JNI_TRUE);
+    if (ok) e.bumpRevision();
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeConvertColorMode(
+        JNIEnv*, jobject, jint colorMode) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    pf::ColorMode target = (colorMode == 1) ? pf::ColorMode::INDEXED : pf::ColorMode::RGBA;
+    bool ok = pf::convertColorModeCmd(e.doc, e.undo, target);
+    if (ok) e.bumpRevision();
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeReplaceColor(
+        JNIEnv*, jobject, jint fromArgb, jint toArgb, jboolean allFrames, jboolean allLayers) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    int count = pf::replaceColorCmd(
+        e.doc, e.undo,
+        pf::argbToEngine(static_cast<uint32_t>(fromArgb)),
+        pf::argbToEngine(static_cast<uint32_t>(toArgb)),
+        allFrames == JNI_TRUE,
+        allLayers == JNI_TRUE
+    );
+    if (count > 0) e.bumpRevision();
+    return static_cast<jint>(count);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeUpdatePaletteEntry(
+        JNIEnv*, jobject, jint index, jint argbColor) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    bool ok = pf::updatePaletteEntryCmd(
+        e.doc, e.undo, index,
+        pf::argbToEngine(static_cast<uint32_t>(argbColor))
+    );
+    if (ok) e.bumpRevision();
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 } // extern "C"

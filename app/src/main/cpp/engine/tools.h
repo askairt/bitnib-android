@@ -200,4 +200,16 @@ bool mergeLayerDownCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex);
 bool resizeCanvasCmd(SpriteDocument& doc, UndoManager& undo, int newW, int newH);
 bool upscale2xEpxCmd(SpriteDocument& doc, UndoManager& undo);
 
+bool isActiveLayerLocked(const SpriteDocument& doc);
+bool clearCelCmd(SpriteDocument& doc, UndoManager& undo, int frameIndex, int layerIndex);
+bool unlinkCelCmd(SpriteDocument& doc, UndoManager& undo, int frameIndex, int layerIndex);
+bool renameLayerCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex, const std::string& newName);
+bool setLayerLockedCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex, bool locked);
+
+bool convertColorModeCmd(SpriteDocument& doc, UndoManager& undo, ColorMode targetMode);
+int replaceColorCmd(SpriteDocument& doc, UndoManager& undo,
+                    uint32_t fromAbgr, uint32_t toAbgr,
+                    bool allFrames, bool allLayers);
+bool updatePaletteEntryCmd(SpriteDocument& doc, UndoManager& undo, int index, uint32_t newAbgr);
+
 } // namespace pf

@@ -163,6 +163,29 @@ class MainActivity : ComponentActivity() {
         McpBridgeService.start(this, pendingMcpPort, pendingMcpToken)
     }
 
+    private val importPaletteLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val bytes = StorageExporter.readUriBytes(this, uri)
+            if (bytes != null) {
+                vm.importPaletteText(bytes.toString(Charsets.UTF_8))
+            } else {
+                vm.showStatus("Failed to read palette file")
+            }
+        }
+    }
+
+    private val exportPaletteLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            val gpl = vm.exportPaletteGpl("Bitnib Palette")
+            StorageExporter.writeUriBytes(this, uri, gpl.toByteArray(Charsets.UTF_8))
+            vm.showStatus("Exported .gpl palette")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         StudioColors.loadSaved(this)
@@ -183,6 +206,8 @@ class MainActivity : ComponentActivity() {
                     onExportSpriteSheet = { exportSheetPngLauncher.launch("spritesheet.png") },
                     onPickSyncFolder = { pickSyncFolderLauncher.launch(null) },
                     onPickReferenceImage = { pickReferenceLauncher.launch("image/*") },
+                    onImportPalette = { importPaletteLauncher.launch(arrayOf("*/*")) },
+                    onExportPaletteGpl = { exportPaletteLauncher.launch("bitnib-palette.gpl") },
                     onStartMcp = { port, token -> startMcpBridge(port, token) },
                     onStopMcp = { McpBridgeService.stop(this) }
                 )
