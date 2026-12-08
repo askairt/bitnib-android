@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.FormatColorFill
@@ -43,6 +44,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayCircleOutline
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -92,6 +95,8 @@ fun StudioScreen(
     var canvasViewRef by remember { mutableStateOf<PixelCanvasView?>(null) }
     var showTimelineSheet by remember { mutableStateOf(false) }
     var showMcpSheet by remember { mutableStateOf(false) }
+    var showColorPickerSheet by remember { mutableStateOf(false) }
+    var showProjectsSheet by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showNewDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -104,8 +109,8 @@ fun StudioScreen(
         }
     }
 
-    // Trigger GL canvas redraw whenever config or revision changes
-    LaunchedEffect(vm.canvasConfig, vm.spriteInfo) {
+    // Trigger GL canvas redraw whenever config, spriteInfo, or native revision changes
+    LaunchedEffect(vm.canvasConfig, vm.spriteInfo, vm.revision) {
         canvasViewRef?.config = vm.canvasConfig
         canvasViewRef?.requestSyncAndRender()
     }
@@ -136,7 +141,8 @@ fun StudioScreen(
                 onExportWebp = { showMoreMenu = false; onExportWebp() },
                 onExportGif = { showMoreMenu = false; onExportGif() },
                 onExportSpriteSheet = { showMoreMenu = false; onExportSpriteSheet() },
-                onPickSyncFolder = { showMoreMenu = false; onPickSyncFolder() }
+                onPickSyncFolder = { showMoreMenu = false; onPickSyncFolder() },
+                onOpenProjects = { showMoreMenu = false; showProjectsSheet = true }
             )
 
             // 2. Quick Modifier Strip (Pixel-Perfect, Sym H/V, Tiled, Brush Size)
@@ -182,6 +188,17 @@ fun StudioScreen(
                     )
                 }
 
+                // Floating Live Animation Preview (top-right)
+                if (vm.showFloatingPreview) {
+                    FloatingPreviewCard(
+                        revision = vm.revision,
+                        onClose = { vm.toggleFloatingPreview() },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(10.dp)
+                    )
+                }
+
                 // Floating Virtual Cursor Thumb Pad (bottom-right)
                 if (vm.canvasConfig.virtualCursor) {
                     VirtualCursorPad(
@@ -201,9 +218,15 @@ fun StudioScreen(
                 }
             }
 
+            // Selection Action Bar when marquee selection is active
+            if (vm.selection.active) {
+                SelectionActionBar(vm = vm)
+            }
+
             // 4. Bottom Dock: Palette + Tool Strip + Timeline/Layers button
             BottomStudioDock(
                 vm = vm,
+                onOpenColorPicker = { showColorPickerSheet = true },
                 onOpenTimeline = { showTimelineSheet = true }
             )
         }
@@ -225,6 +248,18 @@ fun StudioScreen(
             onRequestStartBridge = onStartMcp,
             onStopBridge = onStopMcp,
             onDismiss = { showMcpSheet = false }
+        )
+    }
+
+    if (showColorPickerSheet) {
+        ColorPickerSheet(vm = vm, onDismiss = { showColorPickerSheet = false })
+    }
+
+    if (showProjectsSheet) {
+        ProjectsSheet(
+            vm = vm,
+            onLoaded = { canvasViewRef?.fitCanvas() },
+            onDismiss = { showProjectsSheet = false }
         )
     }
 
@@ -254,7 +289,8 @@ private fun TopStudioBar(
     onExportWebp: () -> Unit,
     onExportGif: () -> Unit,
     onExportSpriteSheet: () -> Unit,
-    onPickSyncFolder: () -> Unit
+    onPickSyncFolder: () -> Unit,
+    onOpenProjects: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -298,8 +334,18 @@ private fun TopStudioBar(
             )
         }
 
+        // Floating Preview toggle
+        IconButton(onClick = { vm.toggleFloatingPreview() }, modifier = Modifier.size(34.dp)) {
+            Icon(
+                Icons.Default.PlayCircleOutline,
+                contentDescription = "Toggle Live Preview",
+                tint = if (vm.showFloatingPreview) StudioColors.AccentMcp else StudioColors.TextMuted,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+
         // Virtual Cursor / Direct Touch toggle
-        IconButton(onClick = { vm.toggleVirtualCursor() }, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = { vm.toggleVirtualCursor() }, modifier = Modifier.size(34.dp)) {
             Icon(
                 imageVector = if (vm.canvasConfig.virtualCursor) Icons.Default.CenterFocusStrong else Icons.Default.TouchApp,
                 contentDescription = "Toggle Virtual Cursor",
@@ -350,6 +396,7 @@ private fun TopStudioBar(
                 modifier = Modifier.background(StudioColors.PanelElevated)
             ) {
                 DropdownMenuItem(text = { Text("New Sprite", color = StudioColors.TextPrimary) }, onClick = onNewSprite)
+                DropdownMenuItem(text = { Text("Projects & Autosave", color = StudioColors.TextPrimary) }, onClick = onOpenProjects)
                 DropdownMenuItem(text = { Text("Open .aseprite", color = StudioColors.TextPrimary) }, onClick = onOpenAseprite)
                 DropdownMenuItem(text = { Text("Save .aseprite", color = StudioColors.TextPrimary) }, onClick = onSaveAseprite)
                 DropdownMenuItem(text = { Text("Export PNG", color = StudioColors.TextPrimary) }, onClick = onExportPng)
@@ -400,7 +447,7 @@ private fun ModifierStrip(vm: StudioViewModel) {
 }
 
 @Composable
-private fun QuickTogglePill(label: String, active: Boolean, onClick: () -> Unit) {
+internal fun QuickTogglePill(label: String, active: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
@@ -536,8 +583,45 @@ private fun NudgeBtn(icon: ImageVector, onClick: () -> Unit) {
 }
 
 @Composable
+private fun SelectionActionBar(vm: StudioViewModel) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioColors.PanelElevated)
+            .border(1.dp, StudioColors.AccentMcp.copy(alpha = 0.4f))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Text(
+            "SEL ${vm.selection.w}×${vm.selection.h}",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = StudioColors.AccentMcp
+        )
+        QuickTogglePill("←", false) { vm.moveSelection(-1, 0) }
+        QuickTogglePill("→", false) { vm.moveSelection(1, 0) }
+        QuickTogglePill("↑", false) { vm.moveSelection(0, -1) }
+        QuickTogglePill("↓", false) { vm.moveSelection(0, 1) }
+        QuickTogglePill("FlipH", false) { vm.flipSelection(true) }
+        QuickTogglePill("FlipV", false) { vm.flipSelection(false) }
+        QuickTogglePill("Copy", false) { vm.copySelection(switchToStamp = false) }
+        QuickTogglePill("Brush", false) { vm.copySelection(switchToStamp = true) }
+        if (vm.hasClipboard) {
+            QuickTogglePill("Paste", false) { vm.pasteAtCursor() }
+        }
+        QuickTogglePill("Rot45°", false) { vm.rotSprite45() }
+        QuickTogglePill("Del", false) { vm.deleteSelection() }
+        QuickTogglePill("Done", true) { vm.clearSelection() }
+    }
+}
+
+@Composable
 private fun BottomStudioDock(
     vm: StudioViewModel,
+    onOpenColorPicker: () -> Unit,
     onOpenTimeline: () -> Unit
 ) {
     val paletteColors = remember(vm.spriteInfo.paletteHex) {
@@ -563,6 +647,7 @@ private fun BottomStudioDock(
                     .clip(RoundedCornerShape(6.dp))
                     .background(Color(vm.canvasConfig.colorArgb))
                     .border(2.dp, Color.White, RoundedCornerShape(6.dp))
+                    .clickable { onOpenColorPicker() }
             )
             Spacer(Modifier.width(8.dp))
             LazyRow(
@@ -604,7 +689,9 @@ private fun BottomStudioDock(
                     ToolSpec(CanvasTool.RECT, "Rect", Icons.Default.CropSquare),
                     ToolSpec(CanvasTool.ELLIPSE, "Oval", Icons.Default.Circle),
                     ToolSpec(CanvasTool.SHADING, "Shade", Icons.Default.Gradient),
-                    ToolSpec(CanvasTool.DITHER, "Dither", Icons.Default.GridOn)
+                    ToolSpec(CanvasTool.DITHER, "Dither", Icons.Default.GridOn),
+                    ToolSpec(CanvasTool.SELECT, "Select", Icons.Default.SelectAll),
+                    ToolSpec(CanvasTool.STAMP, "Stamp", Icons.Default.ContentPaste)
                 )
             }
             Row(

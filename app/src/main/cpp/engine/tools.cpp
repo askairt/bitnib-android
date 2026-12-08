@@ -507,19 +507,42 @@ void applyOutlineCmd(SpriteDocument& doc,
     }
 }
 
+namespace {
+
+SelectionRect clampSelection(const SpriteDocument& doc, const SelectionRect& sel) {
+    if (!sel.active || sel.w <= 0 || sel.h <= 0) {
+        return SelectionRect{0, 0, doc.width, doc.height, false};
+    }
+    int x0 = std::clamp(sel.x, 0, doc.width);
+    int y0 = std::clamp(sel.y, 0, doc.height);
+    int x1 = std::clamp(sel.x + sel.w, 0, doc.width);
+    int y1 = std::clamp(sel.y + sel.h, 0, doc.height);
+    if (x1 <= x0 || y1 <= y0) {
+        return SelectionRect{0, 0, 0, 0, false};
+    }
+    return SelectionRect{x0, y0, x1 - x0, y1 - y0, true};
+}
+
+} // namespace
+
 void rotSpriteCelCmd(SpriteDocument& doc,
                      UndoManager& undo,
-                     float angleDegrees) {
+                     float angleDegrees,
+                     const SelectionRect& sel) {
     if (!validActiveTarget(doc)) return;
+    SelectionRect region = sel.active ? clampSelection(doc, sel)
+                                      : SelectionRect{0, 0, doc.width, doc.height, true};
+    if (region.w <= 0 || region.h <= 0) return;
+
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
 
-    const int w = doc.width;
-    const int h = doc.height;
+    const int w = region.w;
+    const int h = region.h;
     std::vector<uint32_t> src(static_cast<size_t>(w) * h, 0u);
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
-            src[static_cast<size_t>(y) * w + x] = doc.getCelPixelRgba(cel, x, y);
+            src[static_cast<size_t>(y) * w + x] = doc.getCelPixelRgba(cel, region.x + x, region.y + y);
         }
     }
 
@@ -557,7 +580,7 @@ void rotSpriteCelCmd(SpriteDocument& doc,
         }
     }
 
-    // Step 2: Inverse rotate around center and downsample back to w x h
+    // Step 2: Inverse rotate around region center and downsample back
     double rad = -static_cast<double>(angleDegrees) * 3.14159265358979323846 / 180.0;
     double cs = std::cos(rad);
     double sn = std::sin(rad);
@@ -576,7 +599,184 @@ void rotSpriteCelCmd(SpriteDocument& doc,
             if (ux >= 0 && uy >= 0 && ux < sw && uy < sh) {
                 out = up[static_cast<size_t>(uy) * sw + ux];
             }
-            doc.setCelPixelRgba(cel, x, y, out);
+            doc.setCelPixelRgba(cel, region.x + x, region.y + y, out);
+        }
+    }
+}
+
+void moveSelectionCmd(SpriteDocument& doc,
+                      UndoManager& undo,
+                      SelectionRect& sel,
+                      int dx,
+                      int dy) {
+    if (!validActiveTarget(doc) || !sel.active || (dx == 0 && dy == 0)) return;
+    SelectionRect region = clampSelection(doc, sel);
+    if (region.w <= 0 || region.h <= 0) return;
+
+    undo.pushSnapshot(doc);
+    Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
+    std::vector<uint32_t> buf(static_cast<size_t>(region.w) * region.h, 0u);
+    for (int y = 0; y < region.h; ++y) {
+        for (int x = 0; x < region.w; ++x) {
+            buf[static_cast<size_t>(y) * region.w + x] =
+                doc.getCelPixelRgba(cel, region.x + x, region.y + y);
+            doc.setCelPixelRgba(cel, region.x + x, region.y + y, 0u);
+        }
+    }
+    int nx = region.x + dx;
+    int ny = region.y + dy;
+    for (int y = 0; y < region.h; ++y) {
+        for (int x = 0; x < region.w; ++x) {
+            uint32_t p = buf[static_cast<size_t>(y) * region.w + x];
+            if (rgbaA(p) > 0) {
+                doc.setCelPixelRgba(cel, nx + x, ny + y, p);
+            }
+        }
+    }
+    sel.x = std::clamp(nx, 0, std::max(0, doc.width - 1));
+    sel.y = std::clamp(ny, 0, std::max(0, doc.height - 1));
+}
+
+void flipSelectionCmd(SpriteDocument& doc,
+                      UndoManager& undo,
+                      const SelectionRect& sel,
+                      bool horizontal) {
+    if (!validActiveTarget(doc)) return;
+    SelectionRect region = sel.active ? clampSelection(doc, sel)
+                                      : SelectionRect{0, 0, doc.width, doc.height, true};
+    if (region.w <= 0 || region.h <= 0) return;
+
+    undo.pushSnapshot(doc);
+    Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
+    std::vector<uint32_t> copy(static_cast<size_t>(region.w) * region.h, 0u);
+    for (int y = 0; y < region.h; ++y) {
+        for (int x = 0; x < region.w; ++x) {
+            copy[static_cast<size_t>(y) * region.w + x] =
+                doc.getCelPixelRgba(cel, region.x + x, region.y + y);
+        }
+    }
+    for (int y = 0; y < region.h; ++y) {
+        for (int x = 0; x < region.w; ++x) {
+            int sx = horizontal ? (region.w - 1 - x) : x;
+            int sy = horizontal ? y : (region.h - 1 - y);
+            doc.setCelPixelRgba(
+                cel, region.x + x, region.y + y,
+                copy[static_cast<size_t>(sy) * region.w + sx]
+            );
+        }
+    }
+}
+
+bool copySelectionCmd(const SpriteDocument& doc,
+                      const SelectionRect& sel,
+                      ClipboardBuffer& clip) {
+    if (!validActiveTarget(doc)) return false;
+    SelectionRect region = sel.active ? clampSelection(doc, sel)
+                                      : SelectionRect{0, 0, doc.width, doc.height, true};
+    if (region.w <= 0 || region.h <= 0) return false;
+
+    const Cel* cel = doc.resolveCel(doc.activeFrame, doc.activeLayer);
+    clip.w = region.w;
+    clip.h = region.h;
+    clip.rgba.assign(static_cast<size_t>(region.w) * region.h, 0u);
+    if (!cel) return true;
+
+    for (int y = 0; y < region.h; ++y) {
+        for (int x = 0; x < region.w; ++x) {
+            clip.rgba[static_cast<size_t>(y) * region.w + x] =
+                doc.getCelPixelRgba(*cel, region.x + x, region.y + y);
+        }
+    }
+    return true;
+}
+
+bool pasteClipboardCmd(SpriteDocument& doc,
+                       UndoManager& undo,
+                       const ClipboardBuffer& clip,
+                       int dstX,
+                       int dstY) {
+    if (!validActiveTarget(doc) || clip.empty()) return false;
+    undo.pushSnapshot(doc);
+    Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
+    for (int y = 0; y < clip.h; ++y) {
+        for (int x = 0; x < clip.w; ++x) {
+            uint32_t p = clip.rgba[static_cast<size_t>(y) * clip.w + x];
+            if (rgbaA(p) > 0) {
+                doc.setCelPixelRgba(cel, dstX + x, dstY + y, p);
+            }
+        }
+    }
+    return true;
+}
+
+void deleteSelectionCmd(SpriteDocument& doc,
+                        UndoManager& undo,
+                        const SelectionRect& sel) {
+    if (!validActiveTarget(doc)) return;
+    SelectionRect region = sel.active ? clampSelection(doc, sel)
+                                      : SelectionRect{0, 0, doc.width, doc.height, true};
+    if (region.w <= 0 || region.h <= 0) return;
+
+    undo.pushSnapshot(doc);
+    Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
+    for (int y = 0; y < region.h; ++y) {
+        for (int x = 0; x < region.w; ++x) {
+            doc.setCelPixelRgba(cel, region.x + x, region.y + y, 0u);
+        }
+    }
+}
+
+bool stampClipboardCmd(SpriteDocument& doc,
+                       UndoManager& undo,
+                       const ClipboardBuffer& clip,
+                       int cx,
+                       int cy,
+                       const DrawOptions& opts) {
+    if (!validActiveTarget(doc) || clip.empty()) return false;
+    undo.pushSnapshot(doc);
+    Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
+    int ox = cx - clip.w / 2;
+    int oy = cy - clip.h / 2;
+    for (int y = 0; y < clip.h; ++y) {
+        for (int x = 0; x < clip.w; ++x) {
+            uint32_t p = clip.rgba[static_cast<size_t>(y) * clip.w + x];
+            if (rgbaA(p) == 0) continue;
+            auto stampOne = [&](int tx, int ty) {
+                if (opts.tiled) {
+                    tx = wrapCoord(tx, doc.width);
+                    ty = wrapCoord(ty, doc.height);
+                }
+                doc.setCelPixelRgba(cel, tx, ty, p);
+            };
+            int px = ox + x;
+            int py = oy + y;
+            stampOne(px, py);
+            if (opts.symmetryH) stampOne(doc.width - 1 - px, py);
+            if (opts.symmetryV) stampOne(px, doc.height - 1 - py);
+            if (opts.symmetryH && opts.symmetryV) stampOne(doc.width - 1 - px, doc.height - 1 - py);
+        }
+    }
+    return true;
+}
+
+void blitRgbaCmd(SpriteDocument& doc,
+                 UndoManager& undo,
+                 int dstX,
+                 int dstY,
+                 int w,
+                 int h,
+                 const std::vector<uint32_t>& abgrPixels) {
+    if (!validActiveTarget(doc) || w <= 0 || h <= 0) return;
+    undo.pushSnapshot(doc);
+    Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            size_t idx = static_cast<size_t>(y) * w + x;
+            if (idx >= abgrPixels.size()) break;
+            uint32_t p = abgrPixels[idx];
+            if (rgbaA(p) > 0) {
+                doc.setCelPixelRgba(cel, dstX + x, dstY + y, p);
+            }
         }
     }
 }

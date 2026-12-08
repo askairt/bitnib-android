@@ -18,6 +18,21 @@ data class FrameInfo(
     val durationMs: Int
 )
 
+data class TagInfo(
+    val name: String,
+    val fromFrame: Int,
+    val toFrame: Int,
+    val direction: Int
+)
+
+data class SelectionState(
+    val active: Boolean = false,
+    val x: Int = 0,
+    val y: Int = 0,
+    val w: Int = 0,
+    val h: Int = 0
+)
+
 data class SpriteInfo(
     val width: Int,
     val height: Int,
@@ -28,6 +43,7 @@ data class SpriteInfo(
     val layerCount: Int,
     val layers: List<LayerInfo>,
     val frames: List<FrameInfo>,
+    val tags: List<TagInfo> = emptyList(),
     val paletteHex: List<String>
 )
 
@@ -98,11 +114,29 @@ interface SpriteCommandTarget {
     fun removeLayer(layerIndex: Int): Boolean
     fun setLayerVisibility(layerIndex: Int, visible: Boolean)
     fun setLayerOpacity(layerIndex: Int, opacity: Int)
+    fun setLayerBlendMode(layerIndex: Int, blendMode: Int)
 
     fun addFrame(durationMs: Int = 100, copyActive: Boolean = false): Int
     fun deleteFrame(frameIndex: Int): Boolean
+    fun setFrameDuration(frameIndex: Int, durationMs: Int)
     fun setActiveLayerFrame(layerIndex: Int, frameIndex: Int)
     fun setPalette(argbColors: IntArray)
+
+    fun addTag(name: String, fromFrame: Int, toFrame: Int, direction: Int = 0): Int
+    fun deleteTag(tagIndex: Int): Boolean
+    fun linkCel(srcFrame: Int, dstFrame: Int, layerIndex: Int): Boolean
+
+    fun setSelection(x: Int, y: Int, w: Int, h: Int)
+    fun clearSelection()
+    fun getSelection(): SelectionState
+    fun moveSelection(dx: Int, dy: Int)
+    fun flipSelection(horizontal: Boolean)
+    fun copySelection(): Boolean
+    fun pasteClipboard(dstX: Int, dstY: Int): Boolean
+    fun deleteSelection()
+    fun stampClipboard(cx: Int, cy: Int, symH: Boolean = false, symV: Boolean = false, tiled: Boolean = false): Boolean
+    fun hasClipboard(): Boolean
+    fun blitRgba(dstX: Int, dstY: Int, w: Int, h: Int, argbPixels: IntArray)
 
     fun undo(): Boolean
     fun redo(): Boolean
@@ -143,6 +177,20 @@ fun parseSpriteInfoJson(jsonStr: String): SpriteInfo {
             )
         }
     }
+    val tagsJson = root.optJSONArray("tags") ?: JSONArray()
+    val tags = buildList {
+        for (i in 0 until tagsJson.length()) {
+            val o = tagsJson.getJSONObject(i)
+            add(
+                TagInfo(
+                    name = o.optString("name", "Tag ${i + 1}"),
+                    fromFrame = o.optInt("from", 0),
+                    toFrame = o.optInt("to", 0),
+                    direction = o.optInt("direction", 0)
+                )
+            )
+        }
+    }
     val palJson = root.optJSONArray("palette") ?: JSONArray()
     val paletteHex = buildList {
         for (i in 0 until palJson.length()) {
@@ -159,6 +207,7 @@ fun parseSpriteInfoJson(jsonStr: String): SpriteInfo {
         layerCount = root.optInt("layerCount", layers.size.coerceAtLeast(1)),
         layers = layers,
         frames = frames,
+        tags = tags,
         paletteHex = paletteHex
     )
 }

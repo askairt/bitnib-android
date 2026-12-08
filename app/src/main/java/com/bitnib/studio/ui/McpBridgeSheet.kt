@@ -294,14 +294,15 @@ $config
   `termux-setup-storage`
 
 ## 3. Available Bitnib MCP Tools
-- Inspection & canvas: `get_sprite_info`, `new_sprite`, `render_preview` (returns base64 PNG)
-- Drawing: `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `apply_outline`
-- Layers & animation: `add_layer`, `set_layer_visibility`, `add_frame`, `set_active_cel`, `set_palette`
+- Inspection & canvas: `get_sprite_info`, `get_cel_grid`, `new_sprite`, `render_preview` (base64 PNG)
+- Fast grid / image drawing: `draw_grid` (ASCII rows + palette map), `draw_image` (base64 PNG blit)
+- Drawing & selection: `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `apply_outline`, `set_selection`, `flip_selection`
+- Layers & animation: `add_layer`, `set_layer_visibility`, `set_layer_blend_mode`, `add_frame`, `set_frame_duration`, `add_tag`, `link_cel`, `set_active_cel`, `set_palette`
 - Export & history: `export_gif` (animated GIF89a), `export_sprite_sheet`, `undo`, `redo`
 
 ## 4. Workflow
-1. Call `get_sprite_info` first to inspect canvas dimensions, layers, frames, and palette.
-2. Draw or animate using the MCP tools (all edits are live on the canvas and undoable).
+1. Call `get_sprite_info` (or `get_cel_grid`) to inspect dimensions, layers, frames, and existing pixels.
+2. Prefer `draw_grid` for whole sprites/frames (1 call instead of many `draw_pixels` calls).
 3. Call `render_preview` (or `export_gif` for animations) to visually verify your work.
     """.trimIndent()
 }

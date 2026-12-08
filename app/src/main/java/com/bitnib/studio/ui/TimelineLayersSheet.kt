@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
@@ -34,6 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -50,6 +54,18 @@ fun TimelineLayersSheet(
     onDismiss: () -> Unit
 ) {
     val info = vm.spriteInfo
+    val activeLayerObj = info.layers.getOrNull(info.activeLayer)
+    val activeFrameObj = info.frames.getOrNull(info.activeFrame)
+    val blendModes = listOf(
+        0 to "Normal",
+        1 to "Multiply",
+        2 to "Screen",
+        3 to "Overlay",
+        4 to "Darken",
+        5 to "Lighten",
+        14 to "Add"
+    )
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = StudioColors.Panel,
@@ -58,6 +74,7 @@ fun TimelineLayersSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             // Timeline header
@@ -139,7 +156,64 @@ fun TimelineLayersSheet(
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
+            if (activeFrameObj != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Frame ${activeFrameObj.index + 1} Duration: ${activeFrameObj.durationMs}ms",
+                        fontSize = 12.sp,
+                        color = StudioColors.TextMuted
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        QuickTogglePill("-20ms", false) {
+                            vm.setFrameDuration(activeFrameObj.index, (activeFrameObj.durationMs - 20).coerceAtLeast(20))
+                        }
+                        QuickTogglePill("+20ms", false) {
+                            vm.setFrameDuration(activeFrameObj.index, (activeFrameObj.durationMs + 20).coerceAtMost(5000))
+                        }
+                        QuickTogglePill("+ Tag", false) {
+                            vm.addTag("anim_${info.tags.size + 1}", 0, info.frameCount - 1)
+                        }
+                    }
+                }
+            }
+
+            if (info.tags.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(info.tags.indices.toList()) { ti ->
+                        val t = info.tags[ti]
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(StudioColors.AccentMcp.copy(alpha = 0.16f))
+                                .border(1.dp, StudioColors.AccentMcp, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                "${t.name} (${t.fromFrame + 1}-${t.toFrame + 1})",
+                                fontSize = 11.sp,
+                                color = StudioColors.AccentMcp
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                "×",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = StudioColors.StatusErr,
+                                modifier = Modifier.clickable { vm.deleteTag(ti) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = StudioColors.Border)
             Spacer(Modifier.height(10.dp))
 
@@ -161,12 +235,41 @@ fun TimelineLayersSheet(
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            if (activeLayerObj != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Opacity ${((activeLayerObj.opacity / 255f) * 100).toInt()}%",
+                        fontSize = 12.sp,
+                        color = StudioColors.TextMuted,
+                        modifier = Modifier.width(86.dp)
+                    )
+                    Slider(
+                        value = activeLayerObj.opacity / 255f,
+                        onValueChange = { f ->
+                            vm.setLayerOpacity(activeLayerObj.index, (f * 255f).toInt().coerceIn(0, 255))
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = StudioColors.AccentPrimary,
+                            activeTrackColor = StudioColors.AccentPrimary
+                        ),
+                        modifier = Modifier.weight(1f).height(38.dp)
+                    )
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(blendModes) { (modeId, label) ->
+                        QuickTogglePill(label, activeLayerObj.blendMode == modeId) {
+                            vm.setLayerBlendMode(activeLayerObj.index, modeId)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
+                    .height(150.dp)
             ) {
                 items(info.layers.reversed()) { layer ->
                     val active = layer.index == info.activeLayer

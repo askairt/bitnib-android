@@ -18,6 +18,8 @@ struct EngineState {
     pf::SpriteDocument doc;
     pf::UndoManager undo;
     pf::StrokeSession stroke;
+    pf::SelectionRect selection;
+    pf::ClipboardBuffer clipboard;
     std::atomic<int64_t> revision{1};
 
     void bumpRevision() {
@@ -67,6 +69,7 @@ Java_com_bitnib_studio_engine_NativeEngine_nativeNewSprite(
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
     e.undo.clear();
+    e.selection = pf::SelectionRect{};
     e.doc.reset(width, height, colorMode == 1 ? pf::ColorMode::INDEXED : pf::ColorMode::RGBA);
     e.bumpRevision();
 }
@@ -86,6 +89,7 @@ Java_com_bitnib_studio_engine_NativeEngine_nativeLoadAseprite(
         return JNI_FALSE;
     }
     e.undo.clear();
+    e.selection = pf::SelectionRect{};
     e.doc = std::move(loaded);
     e.bumpRevision();
     return JNI_TRUE;
@@ -271,7 +275,7 @@ Java_com_bitnib_studio_engine_NativeEngine_nativeRotSpriteCel(
         JNIEnv*, jobject, jfloat angleDegrees) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
-    pf::rotSpriteCelCmd(e.doc, e.undo, angleDegrees);
+    pf::rotSpriteCelCmd(e.doc, e.undo, angleDegrees, e.selection);
     e.bumpRevision();
 }
 
@@ -443,6 +447,203 @@ Java_com_bitnib_studio_engine_NativeEngine_nativeCanRedo(JNIEnv*, jobject) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
     return e.undo.canRedo() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeSetLayerBlendMode(
+        JNIEnv*, jobject, jint layerIndex, jint blendMode) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    if (layerIndex >= 0 && layerIndex < static_cast<int>(e.doc.layers.size())) {
+        e.undo.pushSnapshot(e.doc);
+        e.doc.layers[layerIndex].blendMode = static_cast<pf::BlendMode>(blendMode);
+        e.bumpRevision();
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeSetFrameDuration(
+        JNIEnv*, jobject, jint frameIndex, jint durationMs) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    if (frameIndex >= 0 && frameIndex < static_cast<int>(e.doc.frames.size())) {
+        e.undo.pushSnapshot(e.doc);
+        e.doc.frames[frameIndex].durationMs = std::clamp(durationMs, 10, 60000);
+        e.bumpRevision();
+    }
+}
+
+JNIEXPORT jint JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeAddTag(
+        JNIEnv* env, jobject, jstring name, jint fromFrame, jint toFrame, jint direction) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    if (e.doc.frames.empty()) return -1;
+    e.undo.pushSnapshot(e.doc);
+    int maxF = static_cast<int>(e.doc.frames.size()) - 1;
+    int f0 = std::clamp(fromFrame, 0, maxF);
+    int f1 = std::clamp(toFrame, f0, maxF);
+    pf::Tag t;
+    t.name = jstringToStd(env, name);
+    if (t.name.empty()) t.name = "Tag " + std::to_string(e.doc.tags.size() + 1);
+    t.fromFrame = f0;
+    t.toFrame = f1;
+    t.direction = static_cast<uint8_t>(std::clamp(direction, 0, 2));
+    e.doc.tags.push_back(std::move(t));
+    e.bumpRevision();
+    return static_cast<jint>(e.doc.tags.size()) - 1;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeDeleteTag(
+        JNIEnv*, jobject, jint tagIndex) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    if (tagIndex < 0 || tagIndex >= static_cast<int>(e.doc.tags.size())) return JNI_FALSE;
+    e.undo.pushSnapshot(e.doc);
+    e.doc.tags.erase(e.doc.tags.begin() + tagIndex);
+    e.bumpRevision();
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeLinkCel(
+        JNIEnv*, jobject, jint srcFrame, jint dstFrame, jint layerIndex) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    int fc = static_cast<int>(e.doc.frames.size());
+    int lc = static_cast<int>(e.doc.layers.size());
+    if (srcFrame < 0 || srcFrame >= fc || dstFrame < 0 || dstFrame >= fc ||
+        srcFrame == dstFrame || layerIndex < 0 || layerIndex >= lc) {
+        return JNI_FALSE;
+    }
+    e.undo.pushSnapshot(e.doc);
+    pf::Cel linked;
+    linked.linkedFrame = srcFrame;
+    e.doc.frames[dstFrame].cels[layerIndex] = std::move(linked);
+    e.bumpRevision();
+    return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeSetSelection(
+        JNIEnv*, jobject, jint x, jint y, jint w, jint h) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    if (w <= 0 || h <= 0) {
+        e.selection = pf::SelectionRect{};
+    } else {
+        int x0 = std::clamp(x, 0, e.doc.width);
+        int y0 = std::clamp(y, 0, e.doc.height);
+        int x1 = std::clamp(x + w, 0, e.doc.width);
+        int y1 = std::clamp(y + h, 0, e.doc.height);
+        e.selection = pf::SelectionRect{x0, y0, x1 - x0, y1 - y0, (x1 > x0 && y1 > y0)};
+    }
+    e.bumpRevision();
+}
+
+JNIEXPORT void JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeClearSelection(JNIEnv*, jobject) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    e.selection = pf::SelectionRect{};
+    e.bumpRevision();
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeGetSelection(JNIEnv* env, jobject) {
+    auto& e = engine();
+    jint vals[5];
+    {
+        std::lock_guard<std::mutex> lock(e.mtx);
+        vals[0] = e.selection.active ? 1 : 0;
+        vals[1] = e.selection.x;
+        vals[2] = e.selection.y;
+        vals[3] = e.selection.w;
+        vals[4] = e.selection.h;
+    }
+    jintArray arr = env->NewIntArray(5);
+    if (arr) env->SetIntArrayRegion(arr, 0, 5, vals);
+    return arr;
+}
+
+JNIEXPORT void JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeMoveSelection(
+        JNIEnv*, jobject, jint dx, jint dy) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    pf::moveSelectionCmd(e.doc, e.undo, e.selection, dx, dy);
+    e.bumpRevision();
+}
+
+JNIEXPORT void JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeFlipSelection(
+        JNIEnv*, jobject, jboolean horizontal) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    pf::flipSelectionCmd(e.doc, e.undo, e.selection, horizontal == JNI_TRUE);
+    e.bumpRevision();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeCopySelection(JNIEnv*, jobject) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    return pf::copySelectionCmd(e.doc, e.selection, e.clipboard) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativePasteClipboard(
+        JNIEnv*, jobject, jint dstX, jint dstY) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    bool ok = pf::pasteClipboardCmd(e.doc, e.undo, e.clipboard, dstX, dstY);
+    if (ok) e.bumpRevision();
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeDeleteSelection(JNIEnv*, jobject) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    pf::deleteSelectionCmd(e.doc, e.undo, e.selection);
+    e.bumpRevision();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeStampClipboard(
+        JNIEnv*, jobject, jint cx, jint cy, jboolean symH, jboolean symV, jboolean tiled) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    bool ok = pf::stampClipboardCmd(e.doc, e.undo, e.clipboard, cx, cy,
+                                    makeOpts(1, JNI_FALSE, symH, symV, tiled));
+    if (ok) e.bumpRevision();
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeHasClipboard(JNIEnv*, jobject) {
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    return e.clipboard.empty() ? JNI_FALSE : JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_bitnib_studio_engine_NativeEngine_nativeBlitRgba(
+        JNIEnv* env, jobject, jint dstX, jint dstY, jint w, jint h, jintArray argbPixels) {
+    if (!argbPixels || w <= 0 || h <= 0) return;
+    jsize n = env->GetArrayLength(argbPixels);
+    if (n <= 0) return;
+    std::vector<jint> tmp(n);
+    env->GetIntArrayRegion(argbPixels, 0, n, tmp.data());
+    std::vector<uint32_t> abgr(n);
+    for (jsize i = 0; i < n; ++i) {
+        abgr[i] = pf::argbToEngine(static_cast<uint32_t>(tmp[i]));
+    }
+    auto& e = engine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    pf::blitRgbaCmd(e.doc, e.undo, dstX, dstY, w, h, abgr);
+    e.bumpRevision();
 }
 
 } // extern "C"

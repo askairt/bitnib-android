@@ -2,6 +2,7 @@ package com.bitnib.studio.mcp
 
 import com.bitnib.studio.engine.DrawOptions
 import com.bitnib.studio.engine.SpriteCommandTarget
+import com.bitnib.studio.storage.DecodedImage
 import com.bitnib.studio.storage.StorageExporter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,9 @@ class McpProtocol(
     private val engine: SpriteCommandTarget,
     private val pngEncoder: (IntArray, Int, Int, Int) -> ByteArray = { pixels, w, h, scale ->
         StorageExporter.encodePngBytes(pixels, w, h, scale)
+    },
+    private val pngDecoder: (ByteArray) -> DecodedImage? = { bytes ->
+        StorageExporter.decodePngToArgb(bytes)
     }
 ) {
     private val _logs = MutableStateFlow<List<McpLogEntry>>(emptyList())
@@ -332,6 +336,170 @@ class McpProtocol(
                         )
                 }
 
+                "draw_grid" -> {
+                    val originX = args.optInt("originX", 0)
+                    val originY = args.optInt("originY", 0)
+                    val palObj = args.getJSONObject("palette")
+                    val rowsArr = args.getJSONArray("rows")
+                    val symH = args.optBoolean("symmetryH", false)
+                    val symV = args.optBoolean("symmetryV", false)
+                    val tiled = args.optBoolean("tiled", false)
+
+                    val charToColor = HashMap<Char, Int>()
+                    val keys = palObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (k.isNotEmpty()) {
+                            charToColor[k[0]] = parseHexColor(palObj.getString(k))
+                        }
+                    }
+
+                    val xsList = ArrayList<Int>()
+                    val ysList = ArrayList<Int>()
+                    val csList = ArrayList<Int>()
+                    for (ry in 0 until rowsArr.length()) {
+                        val rowStr = rowsArr.getString(ry)
+                        for (rx in rowStr.indices) {
+                            val ch = rowStr[rx]
+                            if (ch == '.' || ch == ' ') continue
+                            val col = charToColor[ch] ?: continue
+                            xsList.add(originX + rx)
+                            ysList.add(originY + ry)
+                            csList.add(col)
+                        }
+                    }
+                    if (xsList.isNotEmpty()) {
+                        engine.drawPixels(
+                            xsList.toIntArray(),
+                            ysList.toIntArray(),
+                            csList.toIntArray(),
+                            symH,
+                            symV,
+                            tiled
+                        )
+                    }
+                    appendLog(name, "Drew grid (${xsList.size} px)", true)
+                    textContent("{\"ok\":true,\"count\":${xsList.size}}")
+                }
+
+                "get_cel_grid" -> {
+                    val info = engine.getSpriteInfo()
+                    val frameIdx = args.optInt("frameIndex", info.activeFrame)
+                    val pixels = engine.getCompositeRgba(frameIdx, onionSkin = false)
+                    val symbols = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+                    val colorToSym = LinkedHashMap<Int, Char>()
+                    val palJson = JSONObject()
+                    var symIdx = 0
+
+                    val rowsJson = JSONArray()
+                    for (y in 0 until info.height) {
+                        val sb = StringBuilder(info.width)
+                        for (x in 0 until info.width) {
+                            val abgr = pixels[y * info.width + x]
+                            val a = (abgr ushr 24) and 0xFF
+                            if (a < 128) {
+                                sb.append('.')
+                            } else {
+                                var ch = colorToSym[abgr]
+                                if (ch == null) {
+                                    ch = if (symIdx < symbols.length) symbols[symIdx++] else '?'
+                                    colorToSym[abgr] = ch
+                                    val r = abgr and 0xFF
+                                    val g = (abgr ushr 8) and 0xFF
+                                    val b = (abgr ushr 16) and 0xFF
+                                    palJson.put(
+                                        ch.toString(),
+                                        String.format(Locale.US, "#%02X%02X%02X%02X", r, g, b, a)
+                                    )
+                                }
+                                sb.append(ch)
+                            }
+                        }
+                        rowsJson.put(sb.toString())
+                    }
+                    val outJson = JSONObject()
+                        .put("width", info.width)
+                        .put("height", info.height)
+                        .put("frameIndex", frameIdx)
+                        .put("palette", palJson)
+                        .put("rows", rowsJson)
+                    appendLog(name, "Read cel grid frame $frameIdx", true)
+                    textContent(outJson.toString())
+                }
+
+                "draw_image" -> {
+                    val b64 = args.getString("base64Png")
+                    val x = args.optInt("x", 0)
+                    val y = args.optInt("y", 0)
+                    val raw = Base64.getDecoder().decode(b64)
+                    val decoded = pngDecoder(raw)
+                        ?: return textContent("Failed to decode base64Png", isError = true)
+                    engine.blitRgba(x, y, decoded.width, decoded.height, decoded.argbPixels)
+                    appendLog(name, "Blitted ${decoded.width}x${decoded.height} image at ($x,$y)", true)
+                    textContent("{\"ok\":true,\"width\":${decoded.width},\"height\":${decoded.height}}")
+                }
+
+                "add_tag" -> {
+                    val tagName = args.getString("name")
+                    val fromF = args.getInt("fromFrame")
+                    val toF = args.getInt("toFrame")
+                    val dir = args.optInt("direction", 0)
+                    val idx = engine.addTag(tagName, fromF, toF, dir)
+                    appendLog(name, "Tag '$tagName' ($fromF..$toF)", true)
+                    textContent("{\"ok\":true,\"tagIndex\":$idx}")
+                }
+
+                "set_frame_duration" -> {
+                    val fi = args.getInt("frameIndex")
+                    val dur = args.getInt("durationMs")
+                    engine.setFrameDuration(fi, dur)
+                    appendLog(name, "Frame #$fi duration=${dur}ms", true)
+                    textContent("{\"ok\":true}")
+                }
+
+                "link_cel" -> {
+                    val src = args.getInt("srcFrame")
+                    val dst = args.getInt("dstFrame")
+                    val li = args.optInt("layerIndex", 0)
+                    val ok = engine.linkCel(src, dst, li)
+                    appendLog(name, "Linked F$src -> F$dst (L$li)", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "set_layer_blend_mode" -> {
+                    val li = args.getInt("layerIndex")
+                    val modeStr = args.getString("blendMode").lowercase(Locale.US)
+                    val modeId = when (modeStr) {
+                        "multiply" -> 1
+                        "screen" -> 2
+                        "overlay" -> 3
+                        "darken" -> 4
+                        "lighten" -> 5
+                        "addition", "add" -> 14
+                        else -> 0
+                    }
+                    engine.setLayerBlendMode(li, modeId)
+                    appendLog(name, "Layer #$li blend=$modeStr", true)
+                    textContent("{\"ok\":true}")
+                }
+
+                "set_selection" -> {
+                    val x = args.getInt("x")
+                    val y = args.getInt("y")
+                    val w = args.getInt("w")
+                    val h = args.getInt("h")
+                    engine.setSelection(x, y, w, h)
+                    appendLog(name, "Selection ($x,$y ${w}x${h})", true)
+                    textContent("{\"ok\":true}")
+                }
+
+                "flip_selection" -> {
+                    val horizontal = args.optBoolean("horizontal", true)
+                    engine.flipSelection(horizontal)
+                    appendLog(name, "Flipped ${if (horizontal) "H" else "V"}", true)
+                    textContent("{\"ok\":true}")
+                }
+
                 "undo" -> {
                     val ok = engine.undo()
                     appendLog(name, if (ok) "Undid last edit" else "Nothing to undo", true)
@@ -575,6 +743,101 @@ class McpProtocol(
                     "export_gif",
                     "Exports all animation frames as an animated GIF89a image (base64).",
                     JSONObject().put("scale", prop("integer", "Nearest-neighbor scale factor (1..8, default 4)"))
+                )
+            )
+            put(
+                toolDef(
+                    "draw_grid",
+                    "Draws an entire pixel grid in one batch from a character palette map and ASCII rows ('.' or space = skip).",
+                    JSONObject()
+                        .put("originX", prop("integer", "Top-left X (default 0)"))
+                        .put("originY", prop("integer", "Top-left Y (default 0)"))
+                        .put("palette", prop("object", "Map of single-char keys to #RRGGBB or #RRGGBBAA hex colors"))
+                        .put("rows", prop("array", "Array of strings representing pixel rows"))
+                        .put("symmetryH", prop("boolean", "Mirror horizontally"))
+                        .put("symmetryV", prop("boolean", "Mirror vertically"))
+                        .put("tiled", prop("boolean", "Wrap across canvas edges")),
+                    listOf("palette", "rows")
+                )
+            )
+            put(
+                toolDef(
+                    "get_cel_grid",
+                    "Returns a compact ASCII character grid + color legend of a sprite frame for non-vision inspection.",
+                    JSONObject().put("frameIndex", prop("integer", "Frame index (defaults to active frame)"))
+                )
+            )
+            put(
+                toolDef(
+                    "draw_image",
+                    "Decodes a base64 PNG and blits non-transparent pixels onto the active cel.",
+                    JSONObject()
+                        .put("base64Png", prop("string", "Base64-encoded PNG image"))
+                        .put("x", prop("integer", "Destination X (default 0)"))
+                        .put("y", prop("integer", "Destination Y (default 0)")),
+                    listOf("base64Png")
+                )
+            )
+            put(
+                toolDef(
+                    "add_tag",
+                    "Creates a named animation tag across a frame range.",
+                    JSONObject()
+                        .put("name", prop("string", "Tag name (e.g. idle, walk)"))
+                        .put("fromFrame", prop("integer", "Start frame index"))
+                        .put("toFrame", prop("integer", "End frame index"))
+                        .put("direction", prop("integer", "0=forward, 1=reverse, 2=ping-pong")),
+                    listOf("name", "fromFrame", "toFrame")
+                )
+            )
+            put(
+                toolDef(
+                    "set_frame_duration",
+                    "Sets the duration in milliseconds for a frame.",
+                    JSONObject()
+                        .put("frameIndex", prop("integer", "Frame index"))
+                        .put("durationMs", prop("integer", "Duration in ms (10..60000)")),
+                    listOf("frameIndex", "durationMs")
+                )
+            )
+            put(
+                toolDef(
+                    "link_cel",
+                    "Links dstFrame on layerIndex to share pixel data with srcFrame.",
+                    JSONObject()
+                        .put("srcFrame", prop("integer", "Source frame index"))
+                        .put("dstFrame", prop("integer", "Destination frame index"))
+                        .put("layerIndex", prop("integer", "Layer index (default 0)")),
+                    listOf("srcFrame", "dstFrame")
+                )
+            )
+            put(
+                toolDef(
+                    "set_layer_blend_mode",
+                    "Sets a layer's blend mode (normal, multiply, screen, overlay, darken, lighten, addition).",
+                    JSONObject()
+                        .put("layerIndex", prop("integer", "Layer index"))
+                        .put("blendMode", prop("string", "Blend mode name")),
+                    listOf("layerIndex", "blendMode")
+                )
+            )
+            put(
+                toolDef(
+                    "set_selection",
+                    "Sets (or clears with w<=0) the active rectangular marquee selection.",
+                    JSONObject()
+                        .put("x", prop("integer", "Selection X"))
+                        .put("y", prop("integer", "Selection Y"))
+                        .put("w", prop("integer", "Selection width"))
+                        .put("h", prop("integer", "Selection height")),
+                    listOf("x", "y", "w", "h")
+                )
+            )
+            put(
+                toolDef(
+                    "flip_selection",
+                    "Flips the active selection (or whole cel if none) horizontally or vertically.",
+                    JSONObject().put("horizontal", prop("boolean", "true=horizontal, false=vertical"))
                 )
             )
             put(toolDef("undo", "Undoes the most recent edit."))

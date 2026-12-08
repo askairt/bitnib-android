@@ -127,6 +127,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         vm = StudioViewModel()
+        vm.attachAutosave(this)
 
         setContent {
             var showSplash by remember { mutableStateOf(true) }

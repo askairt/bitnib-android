@@ -2,6 +2,7 @@ package com.bitnib.studio.storage
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import com.bitnib.studio.engine.SpriteCommandTarget
@@ -9,6 +10,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.nio.IntBuffer
+
+data class DecodedImage(
+    val width: Int,
+    val height: Int,
+    val argbPixels: IntArray
+)
 
 object StorageExporter {
 
@@ -134,4 +141,14 @@ object StorageExporter {
 
     fun readUriBytes(context: Context, uri: Uri): ByteArray? =
         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+
+    fun decodePngToArgb(bytes: ByteArray): DecodedImage? {
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val w = bmp.width
+        val h = bmp.height
+        val pixels = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        bmp.recycle()
+        return DecodedImage(w, h, pixels)
+    }
 }

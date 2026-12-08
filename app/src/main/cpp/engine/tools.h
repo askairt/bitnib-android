@@ -118,6 +118,21 @@ void floodFillCmd(SpriteDocument& doc,
                   bool contiguous,
                   const DrawOptions& opts);
 
+struct SelectionRect {
+    int x = 0;
+    int y = 0;
+    int w = 0;
+    int h = 0;
+    bool active = false;
+};
+
+struct ClipboardBuffer {
+    int w = 0;
+    int h = 0;
+    std::vector<uint32_t> rgba; // stored as engine 0xAABBGGRR
+    bool empty() const { return w <= 0 || h <= 0 || rgba.empty(); }
+};
+
 void applyOutlineCmd(SpriteDocument& doc,
                      UndoManager& undo,
                      uint32_t outlineAbgr,
@@ -125,6 +140,47 @@ void applyOutlineCmd(SpriteDocument& doc,
 
 void rotSpriteCelCmd(SpriteDocument& doc,
                      UndoManager& undo,
-                     float angleDegrees);
+                     float angleDegrees,
+                     const SelectionRect& sel = SelectionRect{});
+
+void moveSelectionCmd(SpriteDocument& doc,
+                      UndoManager& undo,
+                      SelectionRect& sel,
+                      int dx,
+                      int dy);
+
+void flipSelectionCmd(SpriteDocument& doc,
+                      UndoManager& undo,
+                      const SelectionRect& sel,
+                      bool horizontal);
+
+bool copySelectionCmd(const SpriteDocument& doc,
+                      const SelectionRect& sel,
+                      ClipboardBuffer& clip);
+
+bool pasteClipboardCmd(SpriteDocument& doc,
+                       UndoManager& undo,
+                       const ClipboardBuffer& clip,
+                       int dstX,
+                       int dstY);
+
+void deleteSelectionCmd(SpriteDocument& doc,
+                        UndoManager& undo,
+                        const SelectionRect& sel);
+
+bool stampClipboardCmd(SpriteDocument& doc,
+                       UndoManager& undo,
+                       const ClipboardBuffer& clip,
+                       int cx,
+                       int cy,
+                       const DrawOptions& opts);
+
+void blitRgbaCmd(SpriteDocument& doc,
+                 UndoManager& undo,
+                 int dstX,
+                 int dstY,
+                 int w,
+                 int h,
+                 const std::vector<uint32_t>& abgrPixels);
 
 } // namespace pf

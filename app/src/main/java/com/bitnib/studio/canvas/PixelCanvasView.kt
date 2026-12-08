@@ -23,7 +23,9 @@ enum class CanvasTool {
     RECT,
     ELLIPSE,
     SHADING,
-    DITHER
+    DITHER,
+    SELECT,
+    STAMP
 }
 
 data class CanvasConfig(
@@ -350,11 +352,14 @@ class PixelCanvasView(
             CanvasTool.BUCKET -> {
                 NativeEngine.floodFill(px, py, c.colorArgb, contiguous = true, tiled = c.tiled)
             }
-            CanvasTool.LINE, CanvasTool.RECT, CanvasTool.ELLIPSE -> {
+            CanvasTool.LINE, CanvasTool.RECT, CanvasTool.ELLIPSE, CanvasTool.SELECT -> {
                 shapeStartX = px
                 shapeStartY = py
                 shapeEndX = px
                 shapeEndY = py
+            }
+            CanvasTool.STAMP -> {
+                NativeEngine.stampClipboard(px, py, c.symmetryH, c.symmetryV, c.tiled)
             }
         }
         requestRender()
@@ -369,11 +374,11 @@ class PixelCanvasView(
                 val picked = NativeEngine.getPixelArgb(px, py)
                 if ((picked ushr 24) > 0) onPickColor(picked)
             }
-            CanvasTool.LINE, CanvasTool.RECT, CanvasTool.ELLIPSE -> {
+            CanvasTool.LINE, CanvasTool.RECT, CanvasTool.ELLIPSE, CanvasTool.SELECT -> {
                 shapeEndX = px
                 shapeEndY = py
             }
-            CanvasTool.BUCKET -> Unit
+            CanvasTool.BUCKET, CanvasTool.STAMP -> Unit
         }
         requestRender()
     }
@@ -417,6 +422,19 @@ class PixelCanvasView(
                 val sy = shapeStartY
                 if (sx != null && sy != null) {
                     NativeEngine.drawEllipse(sx, sy, px, py, c.colorArgb, false, false, opts)
+                }
+                shapeStartX = null
+                shapeStartY = null
+            }
+            CanvasTool.SELECT -> {
+                val sx = shapeStartX
+                val sy = shapeStartY
+                if (sx != null && sy != null) {
+                    val minX = minOf(sx, px)
+                    val maxX = maxOf(sx, px)
+                    val minY = minOf(sy, py)
+                    val maxY = maxOf(sy, py)
+                    NativeEngine.setSelection(minX, minY, maxX - minX + 1, maxY - minY + 1)
                 }
                 shapeStartX = null
                 shapeStartY = null
@@ -480,6 +498,8 @@ class PixelCanvasView(
                 val info = NativeEngine.getSpriteInfo()
                 spriteW = info.width
                 spriteH = info.height
+                cursorX = cursorX.coerceIn(0, (spriteW - 1).coerceAtLeast(0))
+                cursorY = cursorY.coerceIn(0, (spriteH - 1).coerceAtLeast(0))
                 val pixels = NativeEngine.getCompositeRgba(info.activeFrame, onion)
                 if (pixelIntBuffer.capacity() < pixels.size) {
                     pixelIntBuffer = ByteBuffer.allocateDirect(pixels.size * 4)
@@ -572,6 +592,16 @@ class PixelCanvasView(
             if (config.symmetryV) {
                 val my = toNdcY(spriteH * 0.5f)
                 drawLine(x0, my, x1, my, 0.22f, 0.74f, 0.97f, 0.75f)
+            }
+
+            // Active selection marquee
+            val sel = NativeEngine.getSelection()
+            if (sel.active && sel.w > 0 && sel.h > 0) {
+                val sx0 = toNdcX(sel.x.toFloat())
+                val sy0 = toNdcY(sel.y.toFloat())
+                val sx1 = toNdcX((sel.x + sel.w).toFloat())
+                val sy1 = toNdcY((sel.y + sel.h).toFloat())
+                drawRectOutline(sx0, sy0, sx1, sy1, 0.22f, 0.74f, 0.97f, 0.95f)
             }
 
             // Virtual cursor / active pixel crosshair

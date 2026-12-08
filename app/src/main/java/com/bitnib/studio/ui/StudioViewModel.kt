@@ -5,15 +5,18 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bitnib.studio.canvas.CanvasConfig
 import com.bitnib.studio.canvas.CanvasTool
 import com.bitnib.studio.engine.NativeEngine
+import com.bitnib.studio.engine.SelectionState
 import com.bitnib.studio.engine.SpriteInfo
 import com.bitnib.studio.mcp.McpBridgeService
 import com.bitnib.studio.mcp.McpBridgeState
 import com.bitnib.studio.mcp.McpLogEntry
+import com.bitnib.studio.storage.AutosaveManager
 import com.bitnib.studio.storage.StorageExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +31,18 @@ class StudioViewModel {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     var spriteInfo by mutableStateOf(NativeEngine.getSpriteInfo())
+        private set
+
+    var revision by mutableLongStateOf(NativeEngine.revision.value)
+        private set
+
+    var selection by mutableStateOf(NativeEngine.getSelection())
+        private set
+
+    var hasClipboard by mutableStateOf(NativeEngine.hasClipboard())
+        private set
+
+    var showFloatingPreview by mutableStateOf(false)
         private set
 
     var canUndo by mutableStateOf(false)
@@ -61,10 +76,12 @@ class StudioViewModel {
         private set
 
     private var playJob: Job? = null
+    private var autosaveJob: Job? = null
 
     init {
         scope.launch {
-            NativeEngine.revision.collectLatest {
+            NativeEngine.revision.collectLatest { rev ->
+                revision = rev
                 refreshSpriteState()
             }
         }
@@ -80,8 +97,25 @@ class StudioViewModel {
         }
     }
 
+    fun attachAutosave(context: Context) {
+        if (autosaveJob != null) return
+        val appCtx = context.applicationContext
+        AutosaveManager.restoreAutosaveIfPresent(appCtx, NativeEngine)
+        refreshSpriteState()
+        autosaveJob = scope.launch(Dispatchers.IO) {
+            NativeEngine.revision.collectLatest {
+                delay(1500)
+                AutosaveManager.saveAutosave(appCtx, NativeEngine)
+            }
+        }
+    }
+
     fun refreshSpriteState() {
         spriteInfo = NativeEngine.getSpriteInfo()
+        hoverX = hoverX.coerceIn(0, (spriteInfo.width - 1).coerceAtLeast(0))
+        hoverY = hoverY.coerceIn(0, (spriteInfo.height - 1).coerceAtLeast(0))
+        selection = NativeEngine.getSelection()
+        hasClipboard = NativeEngine.hasClipboard()
         canUndo = NativeEngine.canUndo()
         canRedo = NativeEngine.canRedo()
     }
@@ -124,6 +158,60 @@ class StudioViewModel {
 
     fun toggleGrid() {
         canvasConfig = canvasConfig.copy(showGrid = !canvasConfig.showGrid)
+    }
+
+    fun toggleFloatingPreview() {
+        showFloatingPreview = !showFloatingPreview
+    }
+
+    fun applyPalettePreset(colorsArgb: IntArray) {
+        NativeEngine.setPalette(colorsArgb)
+        if (colorsArgb.isNotEmpty()) {
+            selectColor(colorsArgb[0])
+        }
+    }
+
+    fun appendRampToPalette(rampArgb: IntArray) {
+        val existing = spriteInfo.paletteHex.map { parseHexToArgbInt(it) }
+        val merged = (existing + rampArgb.toList()).distinct().toIntArray()
+        NativeEngine.setPalette(merged)
+        statusMessage = "Added ${rampArgb.size}-step shading ramp"
+    }
+
+    fun flipSelection(horizontal: Boolean) {
+        NativeEngine.flipSelection(horizontal)
+    }
+
+    fun moveSelection(dx: Int, dy: Int) {
+        NativeEngine.moveSelection(dx, dy)
+    }
+
+    fun copySelection(switchToStamp: Boolean = false) {
+        if (NativeEngine.copySelection()) {
+            hasClipboard = NativeEngine.hasClipboard()
+            if (switchToStamp) {
+                selectTool(CanvasTool.STAMP)
+                statusMessage = "Copied selection as Stamp Brush"
+            } else {
+                statusMessage = "Copied selection"
+            }
+        }
+    }
+
+    fun pasteAtCursor() {
+        val sx = if (selection.active) selection.x else hoverX
+        val sy = if (selection.active) selection.y else hoverY
+        if (NativeEngine.pasteClipboard(sx, sy)) {
+            statusMessage = "Pasted at ($sx,$sy)"
+        }
+    }
+
+    fun deleteSelection() {
+        NativeEngine.deleteSelection()
+    }
+
+    fun clearSelection() {
+        NativeEngine.clearSelection()
     }
 
     fun updateHover(x: Int, y: Int) {
@@ -172,12 +260,32 @@ class StudioViewModel {
         NativeEngine.setLayerVisibility(index, !cur)
     }
 
+    fun setLayerOpacity(index: Int, opacity: Int) {
+        NativeEngine.setLayerOpacity(index, opacity)
+    }
+
+    fun setLayerBlendMode(index: Int, blendMode: Int) {
+        NativeEngine.setLayerBlendMode(index, blendMode)
+    }
+
     fun addFrame(copyActive: Boolean) {
         NativeEngine.addFrame(100, copyActive)
     }
 
     fun deleteFrame(index: Int) {
         NativeEngine.deleteFrame(index)
+    }
+
+    fun setFrameDuration(index: Int, durationMs: Int) {
+        NativeEngine.setFrameDuration(index, durationMs)
+    }
+
+    fun addTag(name: String, fromFrame: Int, toFrame: Int) {
+        NativeEngine.addTag(name, fromFrame, toFrame, 0)
+    }
+
+    fun deleteTag(tagIndex: Int) {
+        NativeEngine.deleteTag(tagIndex)
     }
 
     fun selectFrame(index: Int) {

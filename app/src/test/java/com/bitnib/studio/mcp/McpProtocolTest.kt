@@ -3,8 +3,10 @@ package com.bitnib.studio.mcp
 import com.bitnib.studio.engine.DrawOptions
 import com.bitnib.studio.engine.FrameInfo
 import com.bitnib.studio.engine.LayerInfo
+import com.bitnib.studio.engine.SelectionState
 import com.bitnib.studio.engine.SpriteCommandTarget
 import com.bitnib.studio.engine.SpriteInfo
+import com.bitnib.studio.storage.DecodedImage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -84,10 +86,28 @@ class McpProtocolTest {
         override fun removeLayer(layerIndex: Int): Boolean = true
         override fun setLayerVisibility(layerIndex: Int, visible: Boolean) {}
         override fun setLayerOpacity(layerIndex: Int, opacity: Int) {}
+        override fun setLayerBlendMode(layerIndex: Int, blendMode: Int) {}
         override fun addFrame(durationMs: Int, copyActive: Boolean): Int = 1
         override fun deleteFrame(frameIndex: Int): Boolean = true
+        override fun setFrameDuration(frameIndex: Int, durationMs: Int) {}
         override fun setActiveLayerFrame(layerIndex: Int, frameIndex: Int) {}
         override fun setPalette(argbColors: IntArray) {}
+        override fun addTag(name: String, fromFrame: Int, toFrame: Int, direction: Int): Int = 0
+        override fun deleteTag(tagIndex: Int): Boolean = true
+        override fun linkCel(srcFrame: Int, dstFrame: Int, layerIndex: Int): Boolean = true
+        override fun setSelection(x: Int, y: Int, w: Int, h: Int) {}
+        override fun clearSelection() {}
+        override fun getSelection(): SelectionState = SelectionState()
+        override fun moveSelection(dx: Int, dy: Int) {}
+        override fun flipSelection(horizontal: Boolean) {}
+        override fun copySelection(): Boolean = true
+        override fun pasteClipboard(dstX: Int, dstY: Int): Boolean = true
+        override fun deleteSelection() {}
+        override fun stampClipboard(cx: Int, cy: Int, symH: Boolean, symV: Boolean, tiled: Boolean): Boolean = true
+        override fun hasClipboard(): Boolean = false
+        override fun blitRgba(dstX: Int, dstY: Int, w: Int, h: Int, argbPixels: IntArray) {
+            drawCalls += argbPixels.size
+        }
 
         override fun undo(): Boolean {
             undoCalls++
@@ -102,9 +122,15 @@ class McpProtocolTest {
     }
 
     private fun createProtocol(target: FakeSpriteTarget = FakeSpriteTarget()): McpProtocol =
-        McpProtocol(target) { _, w, h, scale ->
-            byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, w.toByte(), h.toByte(), scale.toByte())
-        }
+        McpProtocol(
+            engine = target,
+            pngEncoder = { _, w, h, scale ->
+                byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, w.toByte(), h.toByte(), scale.toByte())
+            },
+            pngDecoder = { _ ->
+                DecodedImage(2, 2, intArrayOf(-1, -1, -1, -1))
+            }
+        )
 
     @Test
     fun initializeAndNotificationsWork() {
@@ -133,6 +159,12 @@ class McpProtocolTest {
         assertTrue(names.contains("draw_pixels"))
         assertTrue(names.contains("render_preview"))
         assertTrue(names.contains("export_gif"))
+        assertTrue(names.contains("draw_grid"))
+        assertTrue(names.contains("get_cel_grid"))
+        assertTrue(names.contains("draw_image"))
+        assertTrue(names.contains("add_tag"))
+        assertTrue(names.contains("set_frame_duration"))
+        assertTrue(names.contains("set_layer_blend_mode"))
         assertTrue(names.contains("undo"))
     }
 
@@ -172,5 +204,29 @@ class McpProtocolTest {
 
         val parseErrReply = proto.handleJsonRpc("{bad json")!!
         assertEquals(-32700, JSONObject(parseErrReply).getJSONObject("error").getInt("code"))
+
+        // draw_grid + get_cel_grid + add_tag + set_layer_blend_mode
+        val gridReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"draw_grid","arguments":{"palette":{"A":"#FF0000"},"rows":["A.",".A"]}}}"""
+        )!!
+        assertFalse(JSONObject(gridReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(3, target.drawCalls)
+
+        val celGridReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"get_cel_grid","arguments":{}}}"""
+        )!!
+        val celGridText = JSONObject(celGridReply).getJSONObject("result").getJSONArray("content").getJSONObject(0).getString("text")
+        assertTrue(JSONObject(celGridText).getJSONArray("rows").length() == 16)
+
+        val tagReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"add_tag","arguments":{"name":"idle","fromFrame":0,"toFrame":0}}}"""
+        )!!
+        assertFalse(JSONObject(tagReply).getJSONObject("result").getBoolean("isError"))
+
+        val imgReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"draw_image","arguments":{"base64Png":"AAAA","x":0,"y":0}}}"""
+        )!!
+        assertFalse(JSONObject(imgReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(7, target.drawCalls)
     }
 }

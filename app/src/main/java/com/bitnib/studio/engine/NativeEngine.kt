@@ -158,6 +158,11 @@ object NativeEngine : SpriteCommandTarget {
         syncRevision()
     }
 
+    override fun setLayerBlendMode(layerIndex: Int, blendMode: Int) {
+        nativeSetLayerBlendMode(layerIndex, blendMode)
+        syncRevision()
+    }
+
     override fun addFrame(durationMs: Int, copyActive: Boolean): Int {
         val idx = nativeAddFrame(durationMs, copyActive)
         syncRevision()
@@ -170,6 +175,11 @@ object NativeEngine : SpriteCommandTarget {
         return ok
     }
 
+    override fun setFrameDuration(frameIndex: Int, durationMs: Int) {
+        nativeSetFrameDuration(frameIndex, durationMs)
+        syncRevision()
+    }
+
     override fun setActiveLayerFrame(layerIndex: Int, frameIndex: Int) {
         nativeSetActiveLayerFrame(layerIndex, frameIndex)
         syncRevision()
@@ -177,6 +187,82 @@ object NativeEngine : SpriteCommandTarget {
 
     override fun setPalette(argbColors: IntArray) {
         nativeSetPalette(argbColors)
+        syncRevision()
+    }
+
+    override fun addTag(name: String, fromFrame: Int, toFrame: Int, direction: Int): Int {
+        val idx = nativeAddTag(name, fromFrame, toFrame, direction)
+        syncRevision()
+        return idx
+    }
+
+    override fun deleteTag(tagIndex: Int): Boolean {
+        val ok = nativeDeleteTag(tagIndex)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun linkCel(srcFrame: Int, dstFrame: Int, layerIndex: Int): Boolean {
+        val ok = nativeLinkCel(srcFrame, dstFrame, layerIndex)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun setSelection(x: Int, y: Int, w: Int, h: Int) {
+        nativeSetSelection(x, y, w, h)
+        syncRevision()
+    }
+
+    override fun clearSelection() {
+        nativeClearSelection()
+        syncRevision()
+    }
+
+    override fun getSelection(): SelectionState {
+        val a = nativeGetSelection()
+        if (a.size < 5) return SelectionState()
+        return SelectionState(active = a[0] != 0, x = a[1], y = a[2], w = a[3], h = a[4])
+    }
+
+    override fun moveSelection(dx: Int, dy: Int) {
+        nativeMoveSelection(dx, dy)
+        syncRevision()
+    }
+
+    override fun flipSelection(horizontal: Boolean) {
+        nativeFlipSelection(horizontal)
+        syncRevision()
+    }
+
+    override fun copySelection(): Boolean = nativeCopySelection()
+
+    override fun pasteClipboard(dstX: Int, dstY: Int): Boolean {
+        val ok = nativePasteClipboard(dstX, dstY)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun deleteSelection() {
+        nativeDeleteSelection()
+        syncRevision()
+    }
+
+    override fun stampClipboard(
+        cx: Int,
+        cy: Int,
+        symH: Boolean,
+        symV: Boolean,
+        tiled: Boolean
+    ): Boolean {
+        val ok = nativeStampClipboard(cx, cy, symH, symV, tiled)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun hasClipboard(): Boolean = nativeHasClipboard()
+
+    override fun blitRgba(dstX: Int, dstY: Int, w: Int, h: Int, argbPixels: IntArray) {
+        nativeBlitRgba(dstX, dstY, w, h, argbPixels)
         syncRevision()
     }
 
@@ -235,10 +321,26 @@ object NativeEngine : SpriteCommandTarget {
     private external fun nativeRemoveLayer(layerIndex: Int): Boolean
     private external fun nativeSetLayerVisibility(layerIndex: Int, visible: Boolean)
     private external fun nativeSetLayerOpacity(layerIndex: Int, opacity: Int)
+    private external fun nativeSetLayerBlendMode(layerIndex: Int, blendMode: Int)
     private external fun nativeAddFrame(durationMs: Int, copyActive: Boolean): Int
     private external fun nativeDeleteFrame(frameIndex: Int): Boolean
+    private external fun nativeSetFrameDuration(frameIndex: Int, durationMs: Int)
     private external fun nativeSetActiveLayerFrame(layerIndex: Int, frameIndex: Int)
     private external fun nativeSetPalette(argbColors: IntArray)
+    private external fun nativeAddTag(name: String, fromFrame: Int, toFrame: Int, direction: Int): Int
+    private external fun nativeDeleteTag(tagIndex: Int): Boolean
+    private external fun nativeLinkCel(srcFrame: Int, dstFrame: Int, layerIndex: Int): Boolean
+    private external fun nativeSetSelection(x: Int, y: Int, w: Int, h: Int)
+    private external fun nativeClearSelection()
+    private external fun nativeGetSelection(): IntArray
+    private external fun nativeMoveSelection(dx: Int, dy: Int)
+    private external fun nativeFlipSelection(horizontal: Boolean)
+    private external fun nativeCopySelection(): Boolean
+    private external fun nativePasteClipboard(dstX: Int, dstY: Int): Boolean
+    private external fun nativeDeleteSelection()
+    private external fun nativeStampClipboard(cx: Int, cy: Int, symH: Boolean, symV: Boolean, tiled: Boolean): Boolean
+    private external fun nativeHasClipboard(): Boolean
+    private external fun nativeBlitRgba(dstX: Int, dstY: Int, w: Int, h: Int, argbPixels: IntArray)
     private external fun nativeUndo(): Boolean
     private external fun nativeRedo(): Boolean
     private external fun nativeCanUndo(): Boolean
