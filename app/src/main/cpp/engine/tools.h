@@ -27,6 +27,7 @@ struct DrawOptions {
 class UndoManager {
 public:
     static constexpr size_t kMaxStates = 64;
+    static constexpr size_t kMaxUndoBytes = 128u * 1024u * 1024u;
 
     void clear();
     void pushSnapshot(const SpriteDocument& doc);
@@ -47,13 +48,16 @@ private:
         std::vector<Tag> tags;
         int activeLayer;
         int activeFrame;
+        size_t bytes = 0;
     };
 
     static Snapshot capture(const SpriteDocument& doc);
     static void restore(const Snapshot& snap, SpriteDocument& doc);
+    void trimToBudget();
 
     std::deque<Snapshot> undoStack_;
     std::deque<Snapshot> redoStack_;
+    size_t totalBytes_ = 0;
 };
 
 struct StrokeSession {

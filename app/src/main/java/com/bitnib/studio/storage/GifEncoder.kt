@@ -20,20 +20,40 @@ object GifEncoder {
         frames: List<FramePixels>,
         scale: Int = 1
     ): ByteArray {
-        require(width > 0 && height > 0) { "Invalid GIF dimensions" }
         require(frames.isNotEmpty()) { "At least one frame is required" }
+        return encodeStreaming(
+            width = width,
+            height = height,
+            frameCount = frames.size,
+            scale = scale,
+            durationAt = { frames[it].durationMs },
+            pixelsAt = { frames[it].abgrPixels }
+        )
+    }
+
+    fun encodeStreaming(
+        width: Int,
+        height: Int,
+        frameCount: Int,
+        scale: Int = 1,
+        durationAt: (Int) -> Int,
+        pixelsAt: (Int) -> IntArray
+    ): ByteArray {
+        require(width > 0 && height > 0) { "Invalid GIF dimensions" }
+        require(frameCount > 0) { "At least one frame is required" }
 
         val s = scale.coerceIn(1, 8)
         val outW = width * s
         val outH = height * s
 
-        // Build global 256-color table: index 0 reserved for transparency
+        // Build global 256-color table: index 0 reserved for transparency (1 frame in memory at a time)
         val paletteRgb = IntArray(256) // 0x00RRGGBB
         val colorToIndex = HashMap<Int, Int>(256)
         var nextPaletteIdx = 1
 
-        for (frame in frames) {
-            for (abgr in frame.abgrPixels) {
+        for (fi in 0 until frameCount) {
+            val abgrPixels = pixelsAt(fi)
+            for (abgr in abgrPixels) {
                 val a = (abgr ushr 24) and 0xFF
                 if (a < 128) continue
                 val rgb = abgrToRgb24(abgr)
@@ -43,6 +63,7 @@ object GifEncoder {
                     nextPaletteIdx++
                 }
             }
+            if (nextPaletteIdx >= 256) break
         }
 
         val out = ByteArrayOutputStream()
@@ -67,7 +88,7 @@ object GifEncoder {
         }
 
         // NETSCAPE2.0 infinite loop extension when animated
-        if (frames.size > 1) {
+        if (frameCount > 1) {
             out.write(0x21)
             out.write(0xFF)
             out.write(11)
@@ -80,11 +101,12 @@ object GifEncoder {
 
         val indexedBuf = ByteArray(outW * outH)
 
-        for (frame in frames) {
+        for (fi in 0 until frameCount) {
+            val abgrPixels = pixelsAt(fi)
             // Map & nearest-neighbor scale frame to indexedBuf
             for (y in 0 until height) {
                 for (x in 0 until width) {
-                    val abgr = frame.abgrPixels[y * width + x]
+                    val abgr = abgrPixels[y * width + x]
                     val idx = mapPixelIndex(abgr, colorToIndex, paletteRgb, nextPaletteIdx)
                     val baseY = y * s
                     val baseX = x * s
@@ -98,7 +120,7 @@ object GifEncoder {
             }
 
             // Graphic Control Extension (8 bytes)
-            val delayCs = (frame.durationMs / 10).coerceAtLeast(2)
+            val delayCs = (durationAt(fi) / 10).coerceAtLeast(2)
             out.write(0x21)
             out.write(0xF9)
             out.write(4)

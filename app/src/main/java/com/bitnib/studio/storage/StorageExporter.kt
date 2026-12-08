@@ -122,14 +122,14 @@ object StorageExporter {
     fun encodeAnimatedGif(engine: SpriteCommandTarget, scale: Int = 1): ByteArray {
         val info = engine.getSpriteInfo()
         val count = info.frameCount.coerceAtLeast(1)
-        val frames = buildList {
-            for (fi in 0 until count) {
-                val pixels = engine.getCompositeRgba(fi, onionMode = 0)
-                val dur = info.frames.getOrNull(fi)?.durationMs ?: 100
-                add(GifEncoder.FramePixels(pixels, dur))
-            }
-        }
-        return GifEncoder.encode(info.width, info.height, frames, scale)
+        return GifEncoder.encodeStreaming(
+            width = info.width,
+            height = info.height,
+            frameCount = count,
+            scale = scale,
+            durationAt = { fi -> info.frames.getOrNull(fi)?.durationMs ?: 100 },
+            pixelsAt = { fi -> engine.getCompositeRgba(fi, onionMode = 0) }
+        )
     }
 
     fun writeUriBytes(context: Context, uri: Uri, bytes: ByteArray) {

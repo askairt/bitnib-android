@@ -23,6 +23,14 @@ UndoManager::Snapshot UndoManager::capture(const SpriteDocument& doc) {
     s.tags = doc.tags;
     s.activeLayer = doc.activeLayer;
     s.activeFrame = doc.activeFrame;
+    size_t bytes = s.palette.size() * sizeof(uint32_t);
+    for (const auto& f : s.frames) {
+        for (const auto& kv : f.cels) {
+            bytes += kv.second.rgba.size() * sizeof(uint32_t);
+            bytes += kv.second.indexed.size();
+        }
+    }
+    s.bytes = bytes;
     return s;
 }
 
@@ -42,29 +50,54 @@ void UndoManager::restore(const Snapshot& snap, SpriteDocument& doc) {
 void UndoManager::clear() {
     undoStack_.clear();
     redoStack_.clear();
+    totalBytes_ = 0;
+}
+
+void UndoManager::trimToBudget() {
+    while (undoStack_.size() > kMaxStates ||
+           (undoStack_.size() > 1 && totalBytes_ > kMaxUndoBytes)) {
+        totalBytes_ -= undoStack_.front().bytes;
+        undoStack_.pop_front();
+    }
+    while (redoStack_.size() > kMaxStates ||
+           (!redoStack_.empty() && totalBytes_ > kMaxUndoBytes)) {
+        totalBytes_ -= redoStack_.front().bytes;
+        redoStack_.pop_front();
+    }
 }
 
 void UndoManager::pushSnapshot(const SpriteDocument& doc) {
-    undoStack_.push_back(capture(doc));
-    if (undoStack_.size() > kMaxStates) {
-        undoStack_.pop_front();
+    for (const auto& r : redoStack_) {
+        totalBytes_ -= r.bytes;
     }
     redoStack_.clear();
+    Snapshot snap = capture(doc);
+    totalBytes_ += snap.bytes;
+    undoStack_.push_back(std::move(snap));
+    trimToBudget();
 }
 
 bool UndoManager::undo(SpriteDocument& doc) {
     if (undoStack_.empty()) return false;
-    redoStack_.push_back(capture(doc));
+    Snapshot cur = capture(doc);
+    totalBytes_ += cur.bytes;
+    redoStack_.push_back(std::move(cur));
     restore(undoStack_.back(), doc);
+    totalBytes_ -= undoStack_.back().bytes;
     undoStack_.pop_back();
+    trimToBudget();
     return true;
 }
 
 bool UndoManager::redo(SpriteDocument& doc) {
     if (redoStack_.empty()) return false;
-    undoStack_.push_back(capture(doc));
+    Snapshot cur = capture(doc);
+    totalBytes_ += cur.bytes;
+    undoStack_.push_back(std::move(cur));
     restore(redoStack_.back(), doc);
+    totalBytes_ -= redoStack_.back().bytes;
     redoStack_.pop_back();
+    trimToBudget();
     return true;
 }
 
