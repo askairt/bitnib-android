@@ -3,6 +3,8 @@ package com.bitnib.studio
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -23,6 +25,7 @@ import com.bitnib.studio.mcp.McpBridgeState
 import com.bitnib.studio.storage.StorageExporter
 import com.bitnib.studio.ui.BitnibTheme
 import com.bitnib.studio.ui.SplashOverlay
+import com.bitnib.studio.ui.StudioColors
 import com.bitnib.studio.ui.StudioScreen
 import com.bitnib.studio.ui.StudioViewModel
 
@@ -60,7 +63,7 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             val info = NativeEngine.getSpriteInfo()
-            val px = NativeEngine.getCompositeRgba(info.activeFrame, onionSkin = false)
+            val px = NativeEngine.getCompositeRgba(info.activeFrame, onionMode = 0)
             val png = StorageExporter.encodePngBytes(px, info.width, info.height, scale = 1)
             StorageExporter.writeUriBytes(this, uri, png)
             vm.showStatus("Exported PNG (${info.width}x${info.height})")
@@ -72,7 +75,7 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             val info = NativeEngine.getSpriteInfo()
-            val px = NativeEngine.getCompositeRgba(info.activeFrame, onionSkin = false)
+            val px = NativeEngine.getCompositeRgba(info.activeFrame, onionMode = 0)
             val webp = StorageExporter.encodeWebpBytes(px, info.width, info.height, scale = 1)
             StorageExporter.writeUriBytes(this, uri, webp)
             vm.showStatus("Exported WebP")
@@ -122,6 +125,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickReferenceLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+            }.getOrNull()?.let { decoded ->
+                val raw = if (decoded.config != Bitmap.Config.ARGB_8888) {
+                    decoded.copy(Bitmap.Config.ARGB_8888, false).also { decoded.recycle() }
+                } else {
+                    decoded
+                }
+                val maxDim = maxOf(raw.width, raw.height)
+                val scaled = if (maxDim > 1024) {
+                    val ratio = 1024f / maxDim
+                    Bitmap.createScaledBitmap(
+                        raw,
+                        (raw.width * ratio).toInt().coerceAtLeast(1),
+                        (raw.height * ratio).toInt().coerceAtLeast(1),
+                        true
+                    ).also { raw.recycle() }
+                } else {
+                    raw
+                }
+                vm.setReferenceImage(scaled)
+            } ?: vm.showStatus("Failed to load reference image")
+        }
+    }
+
     private val notificationPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
@@ -130,6 +165,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        StudioColors.loadSaved(this)
         enableImmersiveMode()
         vm = StudioViewModel()
         vm.attachAutosave(this)
@@ -146,6 +182,7 @@ class MainActivity : ComponentActivity() {
                     onExportGif = { exportGifLauncher.launch("animation.gif") },
                     onExportSpriteSheet = { exportSheetPngLauncher.launch("spritesheet.png") },
                     onPickSyncFolder = { pickSyncFolderLauncher.launch(null) },
+                    onPickReferenceImage = { pickReferenceLauncher.launch("image/*") },
                     onStartMcp = { port, token -> startMcpBridge(port, token) },
                     onStopMcp = { McpBridgeService.stop(this) }
                 )

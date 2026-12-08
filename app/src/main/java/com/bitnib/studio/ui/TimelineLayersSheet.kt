@@ -87,9 +87,18 @@ fun TimelineLayersSheet(
                 Text("Frames (${info.frameCount})", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(
-                        selected = vm.canvasConfig.onionSkin,
-                        onClick = { vm.toggleOnionSkin() },
-                        label = { Text("Onion", fontSize = 12.sp) },
+                        selected = vm.canvasConfig.onionMode > 0,
+                        onClick = { vm.cycleOnionMode() },
+                        label = {
+                            Text(
+                                when (vm.canvasConfig.onionMode) {
+                                    1 -> "Ghost"
+                                    2 -> "Onion"
+                                    else -> "Ghost:Off"
+                                },
+                                fontSize = 12.sp
+                            )
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = StudioColors.AccentMcp.copy(alpha = 0.25f),
                             selectedLabelColor = StudioColors.AccentMcp
@@ -261,6 +270,15 @@ fun TimelineLayersSheet(
                         QuickTogglePill(label, activeLayerObj.blendMode == modeId) {
                             vm.setLayerBlendMode(activeLayerObj.index, modeId)
                         }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    QuickTogglePill("Up ↑", false) { vm.moveLayer(activeLayerObj.index, +1) }
+                    QuickTogglePill("Down ↓", false) { vm.moveLayer(activeLayerObj.index, -1) }
+                    QuickTogglePill("Dup", false) { vm.duplicateLayer(activeLayerObj.index) }
+                    if (activeLayerObj.index > 0 && info.layerCount > 1) {
+                        QuickTogglePill("Merge ↓", false) { vm.mergeLayerDown(activeLayerObj.index) }
                     }
                 }
                 Spacer(Modifier.height(8.dp))

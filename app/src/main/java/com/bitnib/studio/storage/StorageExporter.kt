@@ -76,7 +76,7 @@ object StorageExporter {
         val framesJson = JSONObject()
 
         for (fi in 0 until count) {
-            val framePixels = engine.getCompositeRgba(fi, onionSkin = false)
+            val framePixels = engine.getCompositeRgba(fi, onionMode = 0)
             val col = fi % cols
             val row = fi / cols
             val dstX = col * info.width
@@ -124,7 +124,7 @@ object StorageExporter {
         val count = info.frameCount.coerceAtLeast(1)
         val frames = buildList {
             for (fi in 0 until count) {
-                val pixels = engine.getCompositeRgba(fi, onionSkin = false)
+                val pixels = engine.getCompositeRgba(fi, onionMode = 0)
                 val dur = info.frames.getOrNull(fi)?.durationMs ?: 100
                 add(GifEncoder.FramePixels(pixels, dur))
             }

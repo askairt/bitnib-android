@@ -33,8 +33,8 @@ object NativeEngine : SpriteCommandTarget {
 
     override fun getSpriteInfo(): SpriteInfo = parseSpriteInfoJson(nativeGetSpriteInfoJson())
 
-    override fun getCompositeRgba(frameIndex: Int, onionSkin: Boolean): IntArray =
-        nativeGetCompositeRgba(frameIndex, onionSkin)
+    override fun getCompositeRgba(frameIndex: Int, onionMode: Int): IntArray =
+        nativeGetCompositeRgba(frameIndex, onionMode)
 
     override fun getPixelArgb(x: Int, y: Int): Int = nativeGetPixelArgb(x, y)
 
@@ -266,6 +266,50 @@ object NativeEngine : SpriteCommandTarget {
         syncRevision()
     }
 
+    override fun magicWandSelect(x: Int, y: Int, contiguous: Boolean): Boolean {
+        val ok = nativeMagicWandSelect(x, y, contiguous)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun lassoSelect(xs: IntArray, ys: IntArray): Boolean {
+        val ok = nativeLassoSelect(xs, ys)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun moveLayer(layerIndex: Int, delta: Int): Boolean {
+        val ok = nativeMoveLayer(layerIndex, delta)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun duplicateLayer(layerIndex: Int): Int {
+        val idx = nativeDuplicateLayer(layerIndex)
+        if (idx >= 0) syncRevision()
+        return idx
+    }
+
+    override fun mergeLayerDown(layerIndex: Int): Boolean {
+        val ok = nativeMergeLayerDown(layerIndex)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun resizeCanvas(newW: Int, newH: Int): Boolean {
+        val ok = nativeResizeCanvas(newW, newH)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun upscale2xEpx(): Boolean {
+        val ok = nativeUpscale2xEpx()
+        if (ok) syncRevision()
+        return ok
+    }
+
+    fun getSelectionMask(): ByteArray? = nativeGetSelectionMask()
+
     override fun undo(): Boolean {
         val ok = nativeUndo()
         if (ok) syncRevision()
@@ -286,7 +330,7 @@ object NativeEngine : SpriteCommandTarget {
     private external fun nativeLoadAseprite(bytes: ByteArray): Boolean
     private external fun nativeSaveAseprite(): ByteArray
     private external fun nativeGetSpriteInfoJson(): String
-    private external fun nativeGetCompositeRgba(frameIndex: Int, onionSkin: Boolean): IntArray
+    private external fun nativeGetCompositeRgba(frameIndex: Int, onionMode: Int): IntArray
     private external fun nativeGetPixelArgb(x: Int, y: Int): Int
 
     private external fun nativeBeginStroke(
@@ -333,6 +377,7 @@ object NativeEngine : SpriteCommandTarget {
     private external fun nativeSetSelection(x: Int, y: Int, w: Int, h: Int)
     private external fun nativeClearSelection()
     private external fun nativeGetSelection(): IntArray
+    private external fun nativeGetSelectionMask(): ByteArray?
     private external fun nativeMoveSelection(dx: Int, dy: Int)
     private external fun nativeFlipSelection(horizontal: Boolean)
     private external fun nativeCopySelection(): Boolean
@@ -341,6 +386,13 @@ object NativeEngine : SpriteCommandTarget {
     private external fun nativeStampClipboard(cx: Int, cy: Int, symH: Boolean, symV: Boolean, tiled: Boolean): Boolean
     private external fun nativeHasClipboard(): Boolean
     private external fun nativeBlitRgba(dstX: Int, dstY: Int, w: Int, h: Int, argbPixels: IntArray)
+    private external fun nativeMagicWandSelect(x: Int, y: Int, contiguous: Boolean): Boolean
+    private external fun nativeLassoSelect(xs: IntArray, ys: IntArray): Boolean
+    private external fun nativeMoveLayer(layerIndex: Int, delta: Int): Boolean
+    private external fun nativeDuplicateLayer(layerIndex: Int): Int
+    private external fun nativeMergeLayerDown(layerIndex: Int): Boolean
+    private external fun nativeResizeCanvas(newW: Int, newH: Int): Boolean
+    private external fun nativeUpscale2xEpx(): Boolean
     private external fun nativeUndo(): Boolean
     private external fun nativeRedo(): Boolean
     private external fun nativeCanUndo(): Boolean

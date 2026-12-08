@@ -71,7 +71,7 @@ interface SpriteCommandTarget {
     fun newSprite(width: Int, height: Int, colorMode: Int = 0)
     fun getSpriteInfoJson(): String
     fun getSpriteInfo(): SpriteInfo
-    fun getCompositeRgba(frameIndex: Int = -1, onionSkin: Boolean = false): IntArray
+    fun getCompositeRgba(frameIndex: Int = -1, onionMode: Int = 0): IntArray
     fun getPixelArgb(x: Int, y: Int): Int
 
     fun drawPixels(
@@ -137,6 +137,14 @@ interface SpriteCommandTarget {
     fun stampClipboard(cx: Int, cy: Int, symH: Boolean = false, symV: Boolean = false, tiled: Boolean = false): Boolean
     fun hasClipboard(): Boolean
     fun blitRgba(dstX: Int, dstY: Int, w: Int, h: Int, argbPixels: IntArray)
+
+    fun magicWandSelect(x: Int, y: Int, contiguous: Boolean = true): Boolean
+    fun lassoSelect(xs: IntArray, ys: IntArray): Boolean
+    fun moveLayer(layerIndex: Int, delta: Int): Boolean
+    fun duplicateLayer(layerIndex: Int): Int
+    fun mergeLayerDown(layerIndex: Int): Boolean
+    fun resizeCanvas(newW: Int, newH: Int): Boolean
+    fun upscale2xEpx(): Boolean
 
     fun undo(): Boolean
     fun redo(): Boolean

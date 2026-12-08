@@ -18,16 +18,20 @@ Clean-room, phone-first Android-native pixel art studio built with **Kotlin + Je
 
 - **C++20 NDK Core Engine (`app/src/main/cpp/engine/`)**
   - `document.h/.cpp` — `RGBA` & `INDEXED` color modes, layers, groups, linked cels, frames, tags, Endesga-32 starter palette, and lossless `RawChunk` passthrough.
-  - `compositor.h/.cpp` — Layer blending (`NORMAL`, `MULTIPLY`, `SCREEN`, `OVERLAY`, `DARKEN`, `LIGHTEN`, `ADDITION`), per-layer opacity, and tinted Onion Skinning.
-  - `tools.h/.cpp` — Transactional `UndoManager` (64 states), Pixel-Perfect stroke filter, Symmetry (H/V), Tiled mode, Pencil, Eraser, Scanline Flood Fill, Bresenham Line, Rect, Ellipse, Shading Ink, Ordered Bayer Dithering, 1px Outline, Marquee Selection (Move/Flip/Copy/Paste/Delete), Custom Brush Stamp, and selection-scoped RotSprite (3× EPX rotate).
+  - `compositor.h/.cpp` — Layer blending (`NORMAL`, `MULTIPLY`, `SCREEN`, `OVERLAY`, `DARKEN`, `LIGHTEN`, `ADDITION`), per-layer opacity, previous-frame Ghost Guide (`onionMode = 1`), and prev+next Onion Skinning (`onionMode = 2`).
+  - `tools.h/.cpp` — Transactional `UndoManager` (64 states), Pixel-Perfect stroke filter, Symmetry (H/V), Tiled mode, Pencil, Eraser, Scanline Flood Fill, Bresenham Line, Rect, Ellipse, Shading Ink, Ordered Bayer Dithering, 1px Outline, Marquee / **Magic Wand** / **Lasso** masked selections (Move/Flip/Copy/Paste/Delete), Custom Brush Stamp, selection-scoped RotSprite (3× EPX rotate), Layer Reorder (`Up`/`Down`), Duplicate Layer, Merge Down, Canvas Resize, and **2× EPX Upscale**.
   - `aseprite_io.h/.cpp` — Clean-room `.ase`/`.aseprite` binary reader/writer (`zlib` compressed cels, layers, palettes, tags, and unknown-chunk passthrough).
-- **Phone-First Smart Cursor & OpenGL ES 2.0 Canvas (`app/src/main/java/com/bitnib/studio/canvas/`)**
+- **Phone-First Smart Cursor, Pinned Frame Strip & OpenGL ES 2.0 Canvas (`app/src/main/java/com/bitnib/studio/canvas/`)**
+  - **Pinned Top Frame Strip & Ghost Guide**: Toggleable top strip (`Frames` pill) for rapid animation workflow with instant frame switching (`F1..Fn`), `+`, `Dup`, Play/Pause, and `Ghost:Off` / `Ghost:Prev` / `Ghost:Both` ghost-frame guides.
+  - **Contoured Wand & Lasso Outlines**: True pixel-boundary OpenGL contour outlines for Magic Wand and Lasso selections, plus a theme-adaptive checkerboard and pixel grid.
+  - **Reference Image Trace Mode**: Overlay a reference photo across the pixel canvas with adjustable trace opacity (`Reference Image (Trace)` in the `⋮` menu).
   - **Two-Hand Smart Cursor Mode**: Hold `DRAW` or `ERASE` with one thumb and drag anywhere on the canvas with your other hand to paint smoothly pixel-by-pixel—or tap the 1px D-pad on the counter side for single-pixel nudges.
-  - **Left/Right Handedness Swap**: Tap `⇄` above the `DRAW`/`ERASE`/`PICK` buttons (or `Draw:L` / `Draw:R` in the modifier strip) to place the action buttons on your preferred side; the 1px arrow D-pad automatically stays on the counter side.
+  - **Left/Right Handedness Swap**: Tap `⇄` above the action pad (or `Draw:L` / `Draw:R` in the modifier strip) to place the active tool button on your preferred side; the 1px arrow D-pad automatically stays on the counter side.
   - **Multi-Touch Gestures**: 2-finger pinch/zoom & pan, 2-finger tap to Undo, 3-finger tap to Redo, plus toggleable Direct Touch mode.
-- **Color Picker, Floating Preview & Autosave (`app/src/main/java/com/bitnib/studio/ui/`)**
+- **12 App Themes, Color Picker, Floating Preview & Autosave (`app/src/main/java/com/bitnib/studio/ui/`)**
+  - **12 App Themes** (light, dark, and retro palettes via `⋮` → `App Theme (12)`): `Obsidian`, `Paper Light`, `Warm Parchment`, `Matcha Light`, `Retro Slate`, `GameBoy DMG`, `PICO-8 Night`, `Nord Frost`, `Tokyo Night`, `Gruvbox Warm`, `Sakura Dusk`, and `Cyber Amber`.
   - Tap the active swatch for HSV + Alpha sliders, a **1-tap Hue-Shifted 5-Step Shading Ramp** generator, and built-in palette presets (`Endesga-32`, `PICO-8`, `Sweetie-16`, `GameBoy-4`).
-  - Toggleable **Floating Live Preview** card (`1x`/`2x`/`3x`), **Timeline & Layers** sheet (layer opacity slider, blend mode chips, frame duration stepper, animation tags), and **Project Gallery & Autosave** (`filesDir/autosave.aseprite`).
+  - Toggleable **Floating Live Preview** card (`1x`/`2x`/`3x`), **Timeline & Layers** sheet (layer reorder `Up ↑`/`Down ↓`/`Dup`/`Merge ↓`, opacity slider, blend mode chips, frame duration stepper, animation tags), Canvas Resize / 2× EPX dialog, and **Project Gallery & Autosave** (`filesDir/autosave.aseprite`).
 - **Exports (`app/src/main/java/com/bitnib/studio/storage/`)**
   - `.aseprite`, PNG, WebP, **Animated GIF89a** (`GifEncoder`), and Sprite Sheet PNG + Aseprite-compatible JSON metadata.
 

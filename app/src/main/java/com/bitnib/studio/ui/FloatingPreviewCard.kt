@@ -67,7 +67,7 @@ fun FloatingPreviewCard(
 
     LaunchedEffect(revision, previewFrame, info.width, info.height) {
         val f = previewFrame.coerceIn(0, (info.frameCount - 1).coerceAtLeast(0))
-        val pixels = NativeEngine.getCompositeRgba(f, onionSkin = false)
+        val pixels = NativeEngine.getCompositeRgba(f, onionMode = 0)
         if (pixels.size == info.width * info.height) {
             val bmp = Bitmap.createBitmap(info.width, info.height, Bitmap.Config.ARGB_8888)
             bmp.copyPixelsFromBuffer(IntBuffer.wrap(pixels))

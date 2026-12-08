@@ -124,6 +124,7 @@ struct SelectionRect {
     int w = 0;
     int h = 0;
     bool active = false;
+    std::vector<uint8_t> mask; // empty = full rect; size w*h = per-pixel mask
 };
 
 struct ClipboardBuffer {
@@ -151,7 +152,7 @@ void moveSelectionCmd(SpriteDocument& doc,
 
 void flipSelectionCmd(SpriteDocument& doc,
                       UndoManager& undo,
-                      const SelectionRect& sel,
+                      SelectionRect& sel,
                       bool horizontal);
 
 bool copySelectionCmd(const SpriteDocument& doc,
@@ -182,5 +183,21 @@ void blitRgbaCmd(SpriteDocument& doc,
                  int w,
                  int h,
                  const std::vector<uint32_t>& abgrPixels);
+
+bool magicWandSelectCmd(const SpriteDocument& doc,
+                        SelectionRect& sel,
+                        int x,
+                        int y,
+                        bool contiguous);
+
+bool lassoSelectCmd(const SpriteDocument& doc,
+                    SelectionRect& sel,
+                    const std::vector<std::pair<int, int>>& polygon);
+
+bool moveLayerCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex, int delta);
+int duplicateLayerCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex);
+bool mergeLayerDownCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex);
+bool resizeCanvasCmd(SpriteDocument& doc, UndoManager& undo, int newW, int newH);
+bool upscale2xEpxCmd(SpriteDocument& doc, UndoManager& undo);
 
 } // namespace pf

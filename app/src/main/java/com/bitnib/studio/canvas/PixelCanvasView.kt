@@ -1,10 +1,13 @@
 package com.bitnib.studio.canvas
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
 import android.view.MotionEvent
 import com.bitnib.studio.engine.NativeEngine
+import com.bitnib.studio.ui.StudioColors
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -25,6 +28,8 @@ enum class CanvasTool {
     SHADING,
     DITHER,
     SELECT,
+    WAND,
+    LASSO,
     STAMP
 }
 
@@ -37,8 +42,11 @@ data class CanvasConfig(
     val symmetryV: Boolean = false,
     val tiled: Boolean = false,
     val virtualCursor: Boolean = true,
-    val onionSkin: Boolean = false,
-    val showGrid: Boolean = true
+    val onionMode: Int = 0, // 0 = off, 1 = prev ghost frame, 2 = prev + next
+    val showGrid: Boolean = true,
+    val refOpacity: Float = 0.4f,
+    val refVisible: Boolean = true,
+    val bgArgb: Int = 0xFF0E1014.toInt()
 )
 
 /**
@@ -89,7 +97,7 @@ class PixelCanvasView(
     var cursorY: Int = 16
         private set
 
-    // Shape preview endpoints
+    // Shape & Lasso preview endpoints
     @Volatile
     private var shapeStartX: Int? = null
 
@@ -101,6 +109,18 @@ class PixelCanvasView(
 
     @Volatile
     private var shapeEndY: Int? = null
+
+    private val lassoPoints = ArrayList<Pair<Int, Int>>()
+
+    // Reference trace image overlay
+    @Volatile
+    private var pendingRefBitmap: Bitmap? = null
+
+    @Volatile
+    private var refBitmapDirty: Boolean = false
+
+    @Volatile
+    private var hasRefImage: Boolean = false
 
     // Touch tracking
     private var activePointers = 0
@@ -144,6 +164,13 @@ class PixelCanvasView(
     }
 
     fun requestSyncAndRender() {
+        requestRender()
+    }
+
+    fun setReferenceBitmap(bitmap: Bitmap?) {
+        pendingRefBitmap = bitmap
+        hasRefImage = (bitmap != null)
+        refBitmapDirty = true
         requestRender()
     }
 
@@ -269,6 +296,7 @@ class PixelCanvasView(
                 }
                 shapeStartX = null
                 shapeStartY = null
+                synchronized(lassoPoints) { lassoPoints.clear() }
                 if (event.pointerCount >= 2) {
                     val dx = event.getX(1) - event.getX(0)
                     val dy = event.getY(1) - event.getY(0)
@@ -322,7 +350,7 @@ class PixelCanvasView(
                             lastTouchY += stepY * stepPx
                             onHoverPixelChanged(cursorX, cursorY)
                             if (virtualCursorPressing) {
-                                moveToolAt(cursorX, cursorY, config.tool)
+                                moveToolAt(cursorX, cursorY, activeVirtualTool ?: config.tool)
                             }
                             requestRender()
                         }
@@ -414,6 +442,15 @@ class PixelCanvasView(
                 shapeEndX = px
                 shapeEndY = py
             }
+            CanvasTool.WAND -> {
+                NativeEngine.magicWandSelect(px, py, contiguous = true)
+            }
+            CanvasTool.LASSO -> {
+                synchronized(lassoPoints) {
+                    lassoPoints.clear()
+                    lassoPoints.add(px to py)
+                }
+            }
             CanvasTool.STAMP -> {
                 NativeEngine.stampClipboard(px, py, c.symmetryH, c.symmetryV, c.tiled)
             }
@@ -434,7 +471,15 @@ class PixelCanvasView(
                 shapeEndX = px
                 shapeEndY = py
             }
-            CanvasTool.BUCKET, CanvasTool.STAMP -> Unit
+            CanvasTool.LASSO -> {
+                synchronized(lassoPoints) {
+                    val last = lassoPoints.lastOrNull()
+                    if (last == null || last.first != px || last.second != py) {
+                        lassoPoints.add(px to py)
+                    }
+                }
+            }
+            CanvasTool.BUCKET, CanvasTool.WAND, CanvasTool.STAMP -> Unit
         }
         requestRender()
     }
@@ -463,6 +508,7 @@ class PixelCanvasView(
                 }
                 shapeStartX = null
                 shapeStartY = null
+                synchronized(lassoPoints) { lassoPoints.clear() }
             }
             CanvasTool.RECT -> {
                 val sx = shapeStartX
@@ -472,6 +518,7 @@ class PixelCanvasView(
                 }
                 shapeStartX = null
                 shapeStartY = null
+                synchronized(lassoPoints) { lassoPoints.clear() }
             }
             CanvasTool.ELLIPSE -> {
                 val sx = shapeStartX
@@ -481,6 +528,7 @@ class PixelCanvasView(
                 }
                 shapeStartX = null
                 shapeStartY = null
+                synchronized(lassoPoints) { lassoPoints.clear() }
             }
             CanvasTool.SELECT -> {
                 val sx = shapeStartX
@@ -494,6 +542,19 @@ class PixelCanvasView(
                 }
                 shapeStartX = null
                 shapeStartY = null
+                synchronized(lassoPoints) { lassoPoints.clear() }
+            }
+            CanvasTool.LASSO -> {
+                val pts = synchronized(lassoPoints) {
+                    val copy = lassoPoints.toList()
+                    lassoPoints.clear()
+                    copy
+                }
+                if (pts.size >= 3) {
+                    val xs = IntArray(pts.size) { pts[it].first }
+                    val ys = IntArray(pts.size) { pts[it].second }
+                    NativeEngine.lassoSelect(xs, ys)
+                }
             }
             else -> Unit
         }
@@ -504,9 +565,10 @@ class PixelCanvasView(
         private var quadProgram = 0
         private var colorProgram = 0
         private var textureId = 0
+        private var refTextureId = 0
         private var texW = 0
         private var texH = 0
-        private var lastOnion = false
+        private var lastOnionMode = -1
         private var viewW = 1
         private var viewH = 1
 
@@ -518,25 +580,38 @@ class PixelCanvasView(
             .order(ByteOrder.nativeOrder())
             .asFloatBuffer()
 
+        private var batchVerts: FloatBuffer = ByteBuffer.allocateDirect(4096 * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+
         private var pixelIntBuffer: IntBuffer = IntBuffer.allocate(32 * 32)
 
         override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-            GLES20.glClearColor(0.055f, 0.063f, 0.078f, 1f) // #0E1014
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
             quadProgram = buildProgram(TEX_VS, TEX_FS)
             colorProgram = buildProgram(LINE_VS, LINE_FS)
 
-            val tex = IntArray(1)
-            GLES20.glGenTextures(1, tex, 0)
+            val tex = IntArray(2)
+            GLES20.glGenTextures(2, tex, 0)
             textureId = tex[0]
+            refTextureId = tex[1]
+
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, refTextureId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
             syncedRevision = -1L
+            if (hasRefImage) refBitmapDirty = true
         }
 
         override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -546,17 +621,32 @@ class PixelCanvasView(
         }
 
         override fun onDrawFrame(gl: GL10?) {
+            val bg = config.bgArgb
+            val bgR = ((bg ushr 16) and 0xFF) / 255f
+            val bgG = ((bg ushr 8) and 0xFF) / 255f
+            val bgB = (bg and 0xFF) / 255f
+            val isLightTheme = (0.299f * bgR + 0.587f * bgG + 0.114f * bgB) > 0.5f
+            GLES20.glClearColor(bgR, bgG, bgB, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
+            if (refBitmapDirty) {
+                refBitmapDirty = false
+                val refBmp = pendingRefBitmap
+                if (refBmp != null && !refBmp.isRecycled) {
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, refTextureId)
+                    GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, refBmp, 0)
+                }
+            }
+
             val curRev = NativeEngine.revision.value
-            val onion = config.onionSkin
-            if (curRev != syncedRevision || onion != lastOnion) {
+            val onionMode = config.onionMode
+            if (curRev != syncedRevision || onionMode != lastOnionMode) {
                 val info = NativeEngine.getSpriteInfo()
                 spriteW = info.width
                 spriteH = info.height
                 cursorX = cursorX.coerceIn(0, (spriteW - 1).coerceAtLeast(0))
                 cursorY = cursorY.coerceIn(0, (spriteH - 1).coerceAtLeast(0))
-                val pixels = NativeEngine.getCompositeRgba(info.activeFrame, onion)
+                val pixels = NativeEngine.getCompositeRgba(info.activeFrame, onionMode)
                 if (pixelIntBuffer.capacity() < pixels.size) {
                     pixelIntBuffer = ByteBuffer.allocateDirect(pixels.size * 4)
                         .order(ByteOrder.nativeOrder())
@@ -581,7 +671,7 @@ class PixelCanvasView(
                     )
                 }
                 syncedRevision = curRev
-                lastOnion = onion
+                lastOnionMode = onionMode
             }
 
             // Map sprite [0..spriteW, 0..spriteH] to NDC [-1..1]
@@ -618,6 +708,17 @@ class PixelCanvasView(
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(quadProgram, "uTex"), 0)
+
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, refTextureId)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(quadProgram, "uRefTex"), 1)
+            val refAlpha = if (hasRefImage && config.refVisible) config.refOpacity else 0f
+            GLES20.glUniform1f(GLES20.glGetUniformLocation(quadProgram, "uRefAlpha"), refAlpha)
+            GLES20.glUniform1f(
+                GLES20.glGetUniformLocation(quadProgram, "uLightTheme"),
+                if (isLightTheme) 1f else 0f
+            )
+
             GLES20.glUniform2f(
                 GLES20.glGetUniformLocation(quadProgram, "uSize"),
                 spriteW.toFloat(),
@@ -630,13 +731,15 @@ class PixelCanvasView(
 
             // Pixel grid when zoomed >= 8x
             if (config.showGrid && pixelsPerSpritePx >= 8f && spriteW <= 128 && spriteH <= 128) {
+                val gr = if (isLightTheme) 0f else 1f
+                val ga = if (isLightTheme) 0.10f else 0.08f
                 for (gx in 1 until spriteW) {
                     val nx = toNdcX(gx.toFloat())
-                    drawLine(nx, y0, nx, y1, 1f, 1f, 1f, 0.08f)
+                    drawLine(nx, y0, nx, y1, gr, gr, gr, ga)
                 }
                 for (gy in 1 until spriteH) {
                     val ny = toNdcY(gy.toFloat())
-                    drawLine(x0, ny, x1, ny, 1f, 1f, 1f, 0.08f)
+                    drawLine(x0, ny, x1, ny, gr, gr, gr, ga)
                 }
             }
 
@@ -650,14 +753,46 @@ class PixelCanvasView(
                 drawLine(x0, my, x1, my, 0.22f, 0.74f, 0.97f, 0.75f)
             }
 
-            // Active selection marquee
+            // Active selection marquee or contoured Wand/Lasso outline
             val sel = NativeEngine.getSelection()
             if (sel.active && sel.w > 0 && sel.h > 0) {
-                val sx0 = toNdcX(sel.x.toFloat())
-                val sy0 = toNdcY(sel.y.toFloat())
-                val sx1 = toNdcX((sel.x + sel.w).toFloat())
-                val sy1 = toNdcY((sel.y + sel.h).toFloat())
-                drawRectOutline(sx0, sy0, sx1, sy1, 0.22f, 0.74f, 0.97f, 0.95f)
+                val mask = NativeEngine.getSelectionMask()
+                if (mask != null && mask.size == sel.w * sel.h) {
+                    val verts = ArrayList<Float>(minOf(sel.w * sel.h * 4, 8192))
+                    for (ly in 0 until sel.h) {
+                        val rowOff = ly * sel.w
+                        val wy = sel.y + ly
+                        val ny0 = toNdcY(wy.toFloat())
+                        val ny1 = toNdcY((wy + 1).toFloat())
+                        for (lx in 0 until sel.w) {
+                            if (mask[rowOff + lx].toInt() == 0) continue
+                            val wx = sel.x + lx
+                            val nx0 = toNdcX(wx.toFloat())
+                            val nx1 = toNdcX((wx + 1).toFloat())
+                            if (lx == 0 || mask[rowOff + lx - 1].toInt() == 0) {
+                                verts.add(nx0); verts.add(ny0); verts.add(nx0); verts.add(ny1)
+                            }
+                            if (lx == sel.w - 1 || mask[rowOff + lx + 1].toInt() == 0) {
+                                verts.add(nx1); verts.add(ny0); verts.add(nx1); verts.add(ny1)
+                            }
+                            if (ly == 0 || mask[rowOff - sel.w + lx].toInt() == 0) {
+                                verts.add(nx0); verts.add(ny0); verts.add(nx1); verts.add(ny0)
+                            }
+                            if (ly == sel.h - 1 || mask[rowOff + sel.w + lx].toInt() == 0) {
+                                verts.add(nx0); verts.add(ny1); verts.add(nx1); verts.add(ny1)
+                            }
+                        }
+                    }
+                    if (verts.isNotEmpty()) {
+                        drawLinesBatch(verts, 0.22f, 0.74f, 0.97f, 0.95f)
+                    }
+                } else {
+                    val sx0 = toNdcX(sel.x.toFloat())
+                    val sy0 = toNdcY(sel.y.toFloat())
+                    val sx1 = toNdcX((sel.x + sel.w).toFloat())
+                    val sy1 = toNdcY((sel.y + sel.h).toFloat())
+                    drawRectOutline(sx0, sy0, sx1, sy1, 0.22f, 0.74f, 0.97f, 0.95f)
+                }
             }
 
             // Virtual cursor / active pixel crosshair
@@ -667,6 +802,29 @@ class PixelCanvasView(
                 val cx1 = toNdcX((cursorX + 1).toFloat())
                 val cy1 = toNdcY((cursorY + 1).toFloat())
                 drawRectOutline(cx0, cy0, cx1, cy1, 1f, 0.42f, 0.29f, 0.95f)
+            }
+
+            // Lasso freehand preview (with closing segment back to start)
+            val lassoCopy = synchronized(lassoPoints) { lassoPoints.toList() }
+            if (lassoCopy.size >= 2) {
+                for (i in 0 until lassoCopy.size - 1) {
+                    val p0 = lassoCopy[i]
+                    val p1 = lassoCopy[i + 1]
+                    drawLine(
+                        toNdcX(p0.first + 0.5f), toNdcY(p0.second + 0.5f),
+                        toNdcX(p1.first + 0.5f), toNdcY(p1.second + 0.5f),
+                        0.22f, 0.74f, 0.97f, 0.9f
+                    )
+                }
+                if (lassoCopy.size >= 3) {
+                    val first = lassoCopy.first()
+                    val last = lassoCopy.last()
+                    drawLine(
+                        toNdcX(last.first + 0.5f), toNdcY(last.second + 0.5f),
+                        toNdcX(first.first + 0.5f), toNdcY(first.second + 0.5f),
+                        0.22f, 0.74f, 0.97f, 0.45f
+                    )
+                }
             }
 
             // Shape tool bounding preview
@@ -693,6 +851,24 @@ class PixelCanvasView(
                     )
                 }
             }
+        }
+
+        private fun drawLinesBatch(coords: List<Float>, r: Float, g: Float, b: Float, a: Float) {
+            if (coords.isEmpty()) return
+            if (batchVerts.capacity() < coords.size) {
+                batchVerts = ByteBuffer.allocateDirect(coords.size * 4)
+                    .order(ByteOrder.nativeOrder())
+                    .asFloatBuffer()
+            }
+            batchVerts.clear()
+            for (v in coords) batchVerts.put(v)
+            batchVerts.flip()
+            GLES20.glUseProgram(colorProgram)
+            val posLoc = GLES20.glGetAttribLocation(colorProgram, "aPos")
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 8, batchVerts)
+            GLES20.glEnableVertexAttribArray(posLoc)
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(colorProgram, "uColor"), r, g, b, a)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 0, coords.size / 2)
         }
 
         private fun drawLine(x0: Float, y0: Float, x1: Float, y1: Float, r: Float, g: Float, b: Float, a: Float) {
@@ -752,13 +928,22 @@ class PixelCanvasView(
             precision mediump float;
             varying vec2 vUv;
             uniform sampler2D uTex;
+            uniform sampler2D uRefTex;
+            uniform float uRefAlpha;
+            uniform float uLightTheme;
             uniform vec2 uSize;
             void main() {
                 vec2 cell = floor(vUv * uSize);
                 float chk = mod(cell.x + cell.y, 2.0);
-                vec3 bg = mix(vec3(0.11, 0.13, 0.16), vec3(0.15, 0.17, 0.21), chk);
+                vec3 c0 = mix(vec3(0.11, 0.13, 0.16), vec3(0.86, 0.88, 0.90), uLightTheme);
+                vec3 c1 = mix(vec3(0.15, 0.17, 0.21), vec3(0.92, 0.94, 0.95), uLightTheme);
+                vec3 bg = mix(c0, c1, chk);
                 vec4 px = texture2D(uTex, vUv);
                 vec3 col = mix(bg, px.rgb, px.a);
+                if (uRefAlpha > 0.001) {
+                    vec4 rf = texture2D(uRefTex, vUv);
+                    col = mix(col, rf.rgb, rf.a * uRefAlpha);
+                }
                 gl_FragColor = vec4(col, 1.0);
             }
         """

@@ -2,6 +2,25 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.4.0] - 2026-12-08 (Track A Pro Tools, Pinned Frame Strip & 12 Themes)
+
+### Added
+- **Pinned Top Frame Strip & Ghost Frame Guide**:
+  - Added `PinnedFrameStrip` (`LazyRow` with auto-scroll to active frame) at the top of the studio workspace (`Frames` toggle pill in `ModifierStrip` to pin/show or hide) with one-tap frame chips (`F1..Fn`), `+` (add frame), `Dup` (duplicate frame), Play/Pause, and a 3-state ghost guide toggle (`Ghost:Off` → `Ghost:Prev` previous-frame faint ghost guide → `Ghost:Both` prev+next onion skin).
+  - Designed to work alongside the future Track B Compact Layer × Frame Cel Matrix inside `TimelineLayersSheet` without duplicating or crowding the main canvas.
+- **12 Selectable App Themes**:
+  - Added `ThemePickerSheet` (via the `⋮` overflow menu) and `StudioThemes.all` with 12 light, dark, and retro themes persisted in `SharedPreferences`: `Obsidian`, `Paper Light`, `Warm Parchment`, `Matcha Light`, `Retro Slate`, `GameBoy DMG`, `PICO-8 Night`, `Nord Frost`, `Tokyo Night`, `Gruvbox Warm`, `Sakura Dusk`, and `Cyber Amber`.
+  - Reactive Material 3 light/dark scheme, OpenGL ES canvas clear color, light/dark transparency checkerboard, and pixel grid contrast synced to the active theme.
+- **Track A Pro Pixel-Art Tools**:
+  - **Magic Wand & Lasso Selections**: Contiguous same-color `Wand` and freehand `Lasso` polygon selection (with Bresenham edge rasterization so tight loops always select cleanly), live OpenGL polyline + closing-segment preview, pixel-accurate contoured OpenGL selection outline (`nativeGetSelectionMask`), masked `SelectionRect` support across Move, Flip, Copy, Delete, and RotSprite, and `Wand`/`Lasso` tools in the bottom dock.
+  - **Reference Image Overlay (Trace Mode)**: Pick a device image via `Reference Image (Trace)` in the `⋮` menu (`ARGB_8888` decoded) and adjust opacity (`RefTraceBar`) overlaid cleanly across transparent and painted canvas regions.
+  - **Layer Stack Operations**: Added `Up ↑`, `Down ↓`, `Dup` (duplicate layer), and `Merge ↓` (merge layer down) inside `TimelineLayersSheet`.
+  - **Canvas Resize & 2× EPX Upscale**: Added `ResizeCanvasDialog` in the `⋮` menu supporting exact target `W×H` resize and crisp pixel-art `2× EPX` upscaling.
+
+### Changed
+- Updated `DrawActionPad` primary button label to display the currently active tool (`DRAW`, `WAND`, `LASSO`, `FILL`, `LINE`, `RECT`, `OVAL`, etc.).
+- Moved `SnackbarHost` to `Alignment.BottomCenter` (`padding(bottom = 128.dp)`) so status notifications no longer overlap the pinned top frame strip.
+
 ## [0.3.0] - 2026-12-08 (Immersive Mode & Smart Cursor)
 
 ### Added

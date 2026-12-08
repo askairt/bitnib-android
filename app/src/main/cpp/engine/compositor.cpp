@@ -142,9 +142,9 @@ uint32_t blendPixel(uint32_t dst, uint32_t src, BlendMode mode, uint8_t opacity)
 
 void compositeFrame(const SpriteDocument& doc,
                     int frameIdx,
-                    bool onionSkin,
+                    int onionMode,
                     std::vector<uint32_t>& outRgba) {
-    if (!onionSkin || doc.frames.size() <= 1) {
+    if (onionMode <= 0 || doc.frames.size() <= 1) {
         compositeLayersOnly(doc, frameIdx, outRgba);
         return;
     }
@@ -154,9 +154,9 @@ void compositeFrame(const SpriteDocument& doc,
 
     if (frameIdx > 0) {
         compositeLayersOnly(doc, frameIdx - 1, scratch);
-        blendTintedBuffer(outRgba, scratch, 56, 189, 248, 72); // cool cyan-blue previous
+        blendTintedBuffer(outRgba, scratch, 56, 189, 248, onionMode == 1 ? 92 : 72); // cool cyan-blue previous ghost
     }
-    if (frameIdx + 1 < static_cast<int>(doc.frames.size())) {
+    if (onionMode >= 2 && frameIdx + 1 < static_cast<int>(doc.frames.size())) {
         compositeLayersOnly(doc, frameIdx + 1, scratch);
         blendTintedBuffer(outRgba, scratch, 255, 107, 74, 58); // warm coral next
     }

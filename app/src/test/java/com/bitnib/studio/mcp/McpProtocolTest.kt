@@ -48,7 +48,7 @@ class McpProtocolTest {
             paletteHex = listOf("#FF6B4AFF")
         )
 
-        override fun getCompositeRgba(frameIndex: Int, onionSkin: Boolean): IntArray =
+        override fun getCompositeRgba(frameIndex: Int, onionMode: Int): IntArray =
             IntArray(width * height) { 0xFF4A6BFF.toInt() }
 
         override fun getPixelArgb(x: Int, y: Int): Int = 0xFFFF6B4A.toInt()
@@ -108,6 +108,13 @@ class McpProtocolTest {
         override fun blitRgba(dstX: Int, dstY: Int, w: Int, h: Int, argbPixels: IntArray) {
             drawCalls += argbPixels.size
         }
+        override fun magicWandSelect(x: Int, y: Int, contiguous: Boolean): Boolean = true
+        override fun lassoSelect(xs: IntArray, ys: IntArray): Boolean = true
+        override fun moveLayer(layerIndex: Int, delta: Int): Boolean = true
+        override fun duplicateLayer(layerIndex: Int): Int = 1
+        override fun mergeLayerDown(layerIndex: Int): Boolean = true
+        override fun resizeCanvas(newW: Int, newH: Int): Boolean = true
+        override fun upscale2xEpx(): Boolean = true
 
         override fun undo(): Boolean {
             undoCalls++

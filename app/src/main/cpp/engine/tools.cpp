@@ -1,4 +1,5 @@
 #include "tools.h"
+#include "compositor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -511,16 +512,25 @@ namespace {
 
 SelectionRect clampSelection(const SpriteDocument& doc, const SelectionRect& sel) {
     if (!sel.active || sel.w <= 0 || sel.h <= 0) {
-        return SelectionRect{0, 0, doc.width, doc.height, false};
+        return SelectionRect{0, 0, doc.width, doc.height, false, {}};
     }
     int x0 = std::clamp(sel.x, 0, doc.width);
     int y0 = std::clamp(sel.y, 0, doc.height);
     int x1 = std::clamp(sel.x + sel.w, 0, doc.width);
     int y1 = std::clamp(sel.y + sel.h, 0, doc.height);
     if (x1 <= x0 || y1 <= y0) {
-        return SelectionRect{0, 0, 0, 0, false};
+        return SelectionRect{0, 0, 0, 0, false, {}};
     }
-    return SelectionRect{x0, y0, x1 - x0, y1 - y0, true};
+    return SelectionRect{x0, y0, x1 - x0, y1 - y0, true, {}};
+}
+
+bool inSelMask(const SelectionRect& sel, int wx, int wy) {
+    if (!sel.active || sel.mask.empty()) return true;
+    int lx = wx - sel.x;
+    int ly = wy - sel.y;
+    if (lx < 0 || ly < 0 || lx >= sel.w || ly >= sel.h) return false;
+    size_t idx = static_cast<size_t>(ly) * sel.w + lx;
+    return idx < sel.mask.size() && sel.mask[idx] != 0;
 }
 
 } // namespace
@@ -542,7 +552,11 @@ void rotSpriteCelCmd(SpriteDocument& doc,
     std::vector<uint32_t> src(static_cast<size_t>(w) * h, 0u);
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
-            src[static_cast<size_t>(y) * w + x] = doc.getCelPixelRgba(cel, region.x + x, region.y + y);
+            if (sel.active && !inSelMask(sel, region.x + x, region.y + y)) {
+                src[static_cast<size_t>(y) * w + x] = 0u;
+            } else {
+                src[static_cast<size_t>(y) * w + x] = doc.getCelPixelRgba(cel, region.x + x, region.y + y);
+            }
         }
     }
 
@@ -589,6 +603,7 @@ void rotSpriteCelCmd(SpriteDocument& doc,
 
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
+            if (sel.active && !inSelMask(sel, region.x + x, region.y + y)) continue;
             double dx = x - cx;
             double dy = y - cy;
             double sx = dx * cs - dy * sn + cx;
@@ -618,6 +633,7 @@ void moveSelectionCmd(SpriteDocument& doc,
     std::vector<uint32_t> buf(static_cast<size_t>(region.w) * region.h, 0u);
     for (int y = 0; y < region.h; ++y) {
         for (int x = 0; x < region.w; ++x) {
+            if (!inSelMask(sel, region.x + x, region.y + y)) continue;
             buf[static_cast<size_t>(y) * region.w + x] =
                 doc.getCelPixelRgba(cel, region.x + x, region.y + y);
             doc.setCelPixelRgba(cel, region.x + x, region.y + y, 0u);
@@ -633,17 +649,17 @@ void moveSelectionCmd(SpriteDocument& doc,
             }
         }
     }
-    sel.x = std::clamp(nx, 0, std::max(0, doc.width - 1));
-    sel.y = std::clamp(ny, 0, std::max(0, doc.height - 1));
+    sel.x += dx;
+    sel.y += dy;
 }
 
 void flipSelectionCmd(SpriteDocument& doc,
                       UndoManager& undo,
-                      const SelectionRect& sel,
+                      SelectionRect& sel,
                       bool horizontal) {
     if (!validActiveTarget(doc)) return;
     SelectionRect region = sel.active ? clampSelection(doc, sel)
-                                      : SelectionRect{0, 0, doc.width, doc.height, true};
+                                      : SelectionRect{0, 0, doc.width, doc.height, true, {}};
     if (region.w <= 0 || region.h <= 0) return;
 
     undo.pushSnapshot(doc);
@@ -651,19 +667,43 @@ void flipSelectionCmd(SpriteDocument& doc,
     std::vector<uint32_t> copy(static_cast<size_t>(region.w) * region.h, 0u);
     for (int y = 0; y < region.h; ++y) {
         for (int x = 0; x < region.w; ++x) {
-            copy[static_cast<size_t>(y) * region.w + x] =
-                doc.getCelPixelRgba(cel, region.x + x, region.y + y);
+            if (!sel.active || inSelMask(sel, region.x + x, region.y + y)) {
+                copy[static_cast<size_t>(y) * region.w + x] =
+                    doc.getCelPixelRgba(cel, region.x + x, region.y + y);
+                if (sel.active && !sel.mask.empty()) {
+                    doc.setCelPixelRgba(cel, region.x + x, region.y + y, 0u);
+                }
+            }
         }
+    }
+    std::vector<uint8_t> newMask;
+    if (sel.active && !sel.mask.empty() && sel.mask.size() == static_cast<size_t>(sel.w) * sel.h) {
+        newMask.assign(sel.mask.size(), 0);
     }
     for (int y = 0; y < region.h; ++y) {
         for (int x = 0; x < region.w; ++x) {
             int sx = horizontal ? (region.w - 1 - x) : x;
             int sy = horizontal ? y : (region.h - 1 - y);
-            doc.setCelPixelRgba(
-                cel, region.x + x, region.y + y,
-                copy[static_cast<size_t>(sy) * region.w + sx]
-            );
+            uint32_t p = copy[static_cast<size_t>(sy) * region.w + sx];
+            if (!sel.active || sel.mask.empty()) {
+                doc.setCelPixelRgba(cel, region.x + x, region.y + y, p);
+            } else {
+                int slx = region.x + sx - sel.x;
+                int sly = region.y + sy - sel.y;
+                if (slx >= 0 && sly >= 0 && slx < sel.w && sly < sel.h &&
+                    sel.mask[static_cast<size_t>(sly) * sel.w + slx] != 0) {
+                    doc.setCelPixelRgba(cel, region.x + x, region.y + y, p);
+                    int dlx = region.x + x - sel.x;
+                    int dly = region.y + y - sel.y;
+                    if (!newMask.empty() && dlx >= 0 && dly >= 0 && dlx < sel.w && dly < sel.h) {
+                        newMask[static_cast<size_t>(dly) * sel.w + dlx] = 1;
+                    }
+                }
+            }
         }
+    }
+    if (!newMask.empty()) {
+        sel.mask = std::move(newMask);
     }
 }
 
@@ -672,7 +712,7 @@ bool copySelectionCmd(const SpriteDocument& doc,
                       ClipboardBuffer& clip) {
     if (!validActiveTarget(doc)) return false;
     SelectionRect region = sel.active ? clampSelection(doc, sel)
-                                      : SelectionRect{0, 0, doc.width, doc.height, true};
+                                      : SelectionRect{0, 0, doc.width, doc.height, true, {}};
     if (region.w <= 0 || region.h <= 0) return false;
 
     const Cel* cel = doc.resolveCel(doc.activeFrame, doc.activeLayer);
@@ -683,6 +723,7 @@ bool copySelectionCmd(const SpriteDocument& doc,
 
     for (int y = 0; y < region.h; ++y) {
         for (int x = 0; x < region.w; ++x) {
+            if (sel.active && !inSelMask(sel, region.x + x, region.y + y)) continue;
             clip.rgba[static_cast<size_t>(y) * region.w + x] =
                 doc.getCelPixelRgba(*cel, region.x + x, region.y + y);
         }
@@ -714,13 +755,14 @@ void deleteSelectionCmd(SpriteDocument& doc,
                         const SelectionRect& sel) {
     if (!validActiveTarget(doc)) return;
     SelectionRect region = sel.active ? clampSelection(doc, sel)
-                                      : SelectionRect{0, 0, doc.width, doc.height, true};
+                                      : SelectionRect{0, 0, doc.width, doc.height, true, {}};
     if (region.w <= 0 || region.h <= 0) return;
 
     undo.pushSnapshot(doc);
     Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
     for (int y = 0; y < region.h; ++y) {
         for (int x = 0; x < region.w; ++x) {
+            if (sel.active && !inSelMask(sel, region.x + x, region.y + y)) continue;
             doc.setCelPixelRgba(cel, region.x + x, region.y + y, 0u);
         }
     }
@@ -779,6 +821,364 @@ void blitRgbaCmd(SpriteDocument& doc,
             }
         }
     }
+}
+
+bool magicWandSelectCmd(const SpriteDocument& doc,
+                        SelectionRect& sel,
+                        int x,
+                        int y,
+                        bool contiguous) {
+    if (!validActiveTarget(doc)) return false;
+    if (x < 0 || y < 0 || x >= doc.width || y >= doc.height) return false;
+    const Cel* cel = doc.resolveCel(doc.activeFrame, doc.activeLayer);
+    auto getPx = [&](int px, int py) -> uint32_t {
+        return cel ? doc.getCelPixelRgba(*cel, px, py) : 0u;
+    };
+
+    uint32_t target = getPx(x, y);
+    std::vector<uint8_t> hit(static_cast<size_t>(doc.width) * doc.height, 0);
+    int minX = doc.width, minY = doc.height, maxX = -1, maxY = -1;
+
+    if (!contiguous) {
+        for (int py = 0; py < doc.height; ++py) {
+            for (int px = 0; px < doc.width; ++px) {
+                if (getPx(px, py) == target) {
+                    hit[static_cast<size_t>(py) * doc.width + px] = 1;
+                    minX = std::min(minX, px); maxX = std::max(maxX, px);
+                    minY = std::min(minY, py); maxY = std::max(maxY, py);
+                }
+            }
+        }
+    } else {
+        std::queue<std::pair<int, int>> q;
+        q.emplace(x, y);
+        hit[static_cast<size_t>(y) * doc.width + x] = 1;
+        const int dx4[4] = {1, -1, 0, 0};
+        const int dy4[4] = {0, 0, 1, -1};
+        while (!q.empty()) {
+            auto [cx, cy] = q.front();
+            q.pop();
+            minX = std::min(minX, cx); maxX = std::max(maxX, cx);
+            minY = std::min(minY, cy); maxY = std::max(maxY, cy);
+            for (int k = 0; k < 4; ++k) {
+                int nx = cx + dx4[k];
+                int ny = cy + dy4[k];
+                if (nx < 0 || ny < 0 || nx >= doc.width || ny >= doc.height) continue;
+                size_t idx = static_cast<size_t>(ny) * doc.width + nx;
+                if (!hit[idx] && getPx(nx, ny) == target) {
+                    hit[idx] = 1;
+                    q.emplace(nx, ny);
+                }
+            }
+        }
+    }
+
+    if (maxX < minX || maxY < minY) return false;
+    sel.x = minX;
+    sel.y = minY;
+    sel.w = maxX - minX + 1;
+    sel.h = maxY - minY + 1;
+    sel.active = true;
+    sel.mask.assign(static_cast<size_t>(sel.w) * sel.h, 0);
+    for (int py = minY; py <= maxY; ++py) {
+        for (int px = minX; px <= maxX; ++px) {
+            if (hit[static_cast<size_t>(py) * doc.width + px]) {
+                sel.mask[static_cast<size_t>(py - minY) * sel.w + (px - minX)] = 1;
+            }
+        }
+    }
+    return true;
+}
+
+bool lassoSelectCmd(const SpriteDocument& doc,
+                    SelectionRect& sel,
+                    const std::vector<std::pair<int, int>>& polygon) {
+    if (polygon.size() < 3 || doc.width <= 0 || doc.height <= 0) return false;
+    std::vector<std::pair<int, int>> clipped;
+    clipped.reserve(polygon.size());
+    int minX = doc.width, minY = doc.height, maxX = -1, maxY = -1;
+    for (const auto& p : polygon) {
+        int cx = std::clamp(p.first, 0, doc.width - 1);
+        int cy = std::clamp(p.second, 0, doc.height - 1);
+        clipped.emplace_back(cx, cy);
+        minX = std::min(minX, cx);
+        maxX = std::max(maxX, cx);
+        minY = std::min(minY, cy);
+        maxY = std::max(maxY, cy);
+    }
+    if (maxX < minX || maxY < minY) return false;
+
+    int w = maxX - minX + 1;
+    int h = maxY - minY + 1;
+    std::vector<uint8_t> mask(static_cast<size_t>(w) * h, 0);
+    size_t count = 0;
+    auto mark = [&](int px, int py) {
+        if (px < minX || px > maxX || py < minY || py > maxY) return;
+        size_t idx = static_cast<size_t>(py - minY) * w + (px - minX);
+        if (mask[idx] == 0) {
+            mask[idx] = 1;
+            ++count;
+        }
+    };
+
+    // Rasterize polygon edges with Bresenham so boundary pixels are always selected
+    for (size_t i = 0, j = clipped.size() - 1; i < clipped.size(); j = i++) {
+        int x0 = clipped[j].first;
+        int y0 = clipped[j].second;
+        int x1 = clipped[i].first;
+        int y1 = clipped[i].second;
+        int dx = std::abs(x1 - x0);
+        int sx = x0 < x1 ? 1 : -1;
+        int dy = -std::abs(y1 - y0);
+        int sy = y0 < y1 ? 1 : -1;
+        int err = dx + dy;
+        while (true) {
+            mark(x0, y0);
+            if (x0 == x1 && y0 == y1) break;
+            int e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x0 += sx; }
+            if (e2 <= dx) { err += dx; y0 += sy; }
+        }
+    }
+
+    // Even-odd interior fill
+    for (int py = minY; py <= maxY; ++py) {
+        double fy = py + 0.5;
+        for (int px = minX; px <= maxX; ++px) {
+            double fx = px + 0.5;
+            bool inside = false;
+            for (size_t i = 0, j = clipped.size() - 1; i < clipped.size(); j = i++) {
+                double xi = clipped[i].first + 0.5;
+                double yi = clipped[i].second + 0.5;
+                double xj = clipped[j].first + 0.5;
+                double yj = clipped[j].second + 0.5;
+                bool intersect = ((yi > fy) != (yj > fy)) &&
+                    (fx < (xj - xi) * (fy - yi) / ((yj - yi) == 0.0 ? 1e-9 : (yj - yi)) + xi);
+                if (intersect) inside = !inside;
+            }
+            if (inside) mark(px, py);
+        }
+    }
+    if (count == 0) return false;
+    sel.x = minX;
+    sel.y = minY;
+    sel.w = w;
+    sel.h = h;
+    sel.active = true;
+    sel.mask = std::move(mask);
+    return true;
+}
+
+bool moveLayerCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex, int delta) {
+    int lc = static_cast<int>(doc.layers.size());
+    int target = layerIndex + delta;
+    if (layerIndex < 0 || layerIndex >= lc || target < 0 || target >= lc || delta == 0) {
+        return false;
+    }
+    undo.pushSnapshot(doc);
+    std::swap(doc.layers[layerIndex], doc.layers[target]);
+    for (auto& frame : doc.frames) {
+        auto itA = frame.cels.find(layerIndex);
+        auto itB = frame.cels.find(target);
+        bool hasA = (itA != frame.cels.end());
+        bool hasB = (itB != frame.cels.end());
+        Cel celA = hasA ? std::move(itA->second) : Cel{};
+        Cel celB = hasB ? std::move(itB->second) : Cel{};
+        if (hasA) frame.cels.erase(layerIndex);
+        if (hasB) frame.cels.erase(target);
+        if (hasA) frame.cels[target] = std::move(celA);
+        if (hasB) frame.cels[layerIndex] = std::move(celB);
+    }
+    doc.activeLayer = target;
+    return true;
+}
+
+int duplicateLayerCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex) {
+    int lc = static_cast<int>(doc.layers.size());
+    if (layerIndex < 0 || layerIndex >= lc) return -1;
+    undo.pushSnapshot(doc);
+    Layer copy = doc.layers[layerIndex];
+    copy.name += " Copy";
+    int insertIdx = layerIndex + 1;
+    doc.layers.insert(doc.layers.begin() + insertIdx, std::move(copy));
+
+    for (auto& frame : doc.frames) {
+        std::unordered_map<int, Cel> updated;
+        for (auto& kv : frame.cels) {
+            if (kv.first < insertIdx) {
+                updated[kv.first] = kv.second;
+            } else {
+                updated[kv.first + 1] = kv.second;
+            }
+        }
+        auto srcIt = frame.cels.find(layerIndex);
+        if (srcIt != frame.cels.end()) {
+            updated[insertIdx] = srcIt->second;
+        }
+        frame.cels = std::move(updated);
+    }
+    doc.activeLayer = insertIdx;
+    return insertIdx;
+}
+
+bool mergeLayerDownCmd(SpriteDocument& doc, UndoManager& undo, int layerIndex) {
+    int lc = static_cast<int>(doc.layers.size());
+    if (layerIndex <= 0 || layerIndex >= lc) return false;
+    int belowIdx = layerIndex - 1;
+    if (doc.layers[layerIndex].isGroup || doc.layers[belowIdx].isGroup) return false;
+
+    undo.pushSnapshot(doc);
+    const Layer topLayer = doc.layers[layerIndex];
+
+    for (size_t fi = 0; fi < doc.frames.size(); ++fi) {
+        const Cel* topResolved = doc.resolveCel(static_cast<int>(fi), layerIndex);
+        if (!topResolved || topResolved->isEmpty()) continue;
+
+        Cel topCopy = *topResolved;
+        Cel& dstCel = doc.ensureEditableCel(static_cast<int>(fi), belowIdx);
+        uint8_t combinedOpacity = static_cast<uint8_t>(
+            (static_cast<int>(topLayer.opacity) * static_cast<int>(topCopy.opacity) + 127) / 255);
+
+        for (int y = 0; y < doc.height; ++y) {
+            for (int x = 0; x < doc.width; ++x) {
+                uint32_t sp = doc.getCelPixelRgba(topCopy, x, y);
+                if (rgbaA(sp) == 0) continue;
+                uint32_t dp = doc.getCelPixelRgba(dstCel, x, y);
+                uint32_t merged = blendPixel(dp, sp, topLayer.blendMode, combinedOpacity);
+                doc.setCelPixelRgba(dstCel, x, y, merged);
+            }
+        }
+    }
+
+    doc.layers.erase(doc.layers.begin() + layerIndex);
+    for (auto& frame : doc.frames) {
+        std::unordered_map<int, Cel> updated;
+        for (auto& kv : frame.cels) {
+            if (kv.first < layerIndex) updated[kv.first] = std::move(kv.second);
+            else if (kv.first > layerIndex) updated[kv.first - 1] = std::move(kv.second);
+        }
+        frame.cels = std::move(updated);
+    }
+    doc.activeLayer = belowIdx;
+    return true;
+}
+
+bool resizeCanvasCmd(SpriteDocument& doc, UndoManager& undo, int newW, int newH) {
+    int cw = std::clamp(newW, 1, 2048);
+    int ch = std::clamp(newH, 1, 2048);
+    if (cw == doc.width && ch == doc.height) return false;
+    undo.pushSnapshot(doc);
+
+    int oldW = doc.width;
+    int oldH = doc.height;
+    for (size_t fi = 0; fi < doc.frames.size(); ++fi) {
+        for (int li = 0; li < static_cast<int>(doc.layers.size()); ++li) {
+            auto it = doc.frames[fi].cels.find(li);
+            if (it == doc.frames[fi].cels.end() || it->second.linkedFrame >= 0) continue;
+            Cel& oldCel = it->second;
+            Cel newCel;
+            newCel.x = 0;
+            newCel.y = 0;
+            newCel.w = cw;
+            newCel.h = ch;
+            newCel.opacity = oldCel.opacity;
+            int copyW = std::min(oldW, cw);
+            int copyH = std::min(oldH, ch);
+            if (doc.colorMode == ColorMode::RGBA) {
+                newCel.rgba.assign(static_cast<size_t>(cw) * ch, 0u);
+                for (int y = 0; y < copyH; ++y) {
+                    for (int x = 0; x < copyW; ++x) {
+                        newCel.rgba[static_cast<size_t>(y) * cw + x] =
+                            doc.getCelPixelRgba(oldCel, x, y);
+                    }
+                }
+            } else {
+                newCel.indexed.assign(static_cast<size_t>(cw) * ch, doc.transparentIndex);
+                for (int y = 0; y < copyH; ++y) {
+                    for (int x = 0; x < copyW; ++x) {
+                        int sx = x - oldCel.x;
+                        int sy = y - oldCel.y;
+                        if (sx >= 0 && sy >= 0 && sx < oldCel.w && sy < oldCel.h) {
+                            size_t sIdx = static_cast<size_t>(sy) * oldCel.w + sx;
+                            if (sIdx < oldCel.indexed.size()) {
+                                newCel.indexed[static_cast<size_t>(y) * cw + x] = oldCel.indexed[sIdx];
+                            }
+                        }
+                    }
+                }
+            }
+            oldCel = std::move(newCel);
+        }
+    }
+    doc.width = cw;
+    doc.height = ch;
+    return true;
+}
+
+bool upscale2xEpxCmd(SpriteDocument& doc, UndoManager& undo) {
+    if (doc.width * 2 > 2048 || doc.height * 2 > 2048) return false;
+    undo.pushSnapshot(doc);
+    int w = doc.width;
+    int h = doc.height;
+    int nw = w * 2;
+    int nh = h * 2;
+
+    for (size_t fi = 0; fi < doc.frames.size(); ++fi) {
+        for (int li = 0; li < static_cast<int>(doc.layers.size()); ++li) {
+            auto it = doc.frames[fi].cels.find(li);
+            if (it == doc.frames[fi].cels.end() || it->second.linkedFrame >= 0) continue;
+            Cel oldCel = it->second;
+            std::vector<uint32_t> src(static_cast<size_t>(w) * h, 0u);
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    src[static_cast<size_t>(y) * w + x] = doc.getCelPixelRgba(oldCel, x, y);
+                }
+            }
+            auto at = [&](int px, int py) -> uint32_t {
+                return src[static_cast<size_t>(std::clamp(py, 0, h - 1)) * w +
+                           std::clamp(px, 0, w - 1)];
+            };
+
+            Cel& dst = it->second;
+            dst.x = 0;
+            dst.y = 0;
+            dst.w = nw;
+            dst.h = nh;
+            if (doc.colorMode == ColorMode::RGBA) {
+                dst.rgba.assign(static_cast<size_t>(nw) * nh, 0u);
+                dst.indexed.clear();
+            } else {
+                dst.indexed.assign(static_cast<size_t>(nw) * nh, doc.transparentIndex);
+                dst.rgba.clear();
+            }
+
+            doc.width = nw;
+            doc.height = nh;
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    uint32_t P = at(x, y);
+                    uint32_t A = at(x, y - 1);
+                    uint32_t B = at(x + 1, y);
+                    uint32_t C = at(x - 1, y);
+                    uint32_t D = at(x, y + 1);
+                    uint32_t p1 = P, p2 = P, p3 = P, p4 = P;
+                    if (C == A && C != D && A != B) p1 = A;
+                    if (A == B && A != C && B != D) p2 = B;
+                    if (D == C && D != B && C != A) p3 = C;
+                    if (B == D && B != A && D != C) p4 = D;
+                    doc.setCelPixelRgba(dst, x * 2, y * 2, p1);
+                    doc.setCelPixelRgba(dst, x * 2 + 1, y * 2, p2);
+                    doc.setCelPixelRgba(dst, x * 2, y * 2 + 1, p3);
+                    doc.setCelPixelRgba(dst, x * 2 + 1, y * 2 + 1, p4);
+                }
+            }
+            doc.width = w;
+            doc.height = h;
+        }
+    }
+    doc.width = nw;
+    doc.height = nh;
+    return true;
 }
 
 } // namespace pf

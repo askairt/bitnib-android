@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,25 +30,34 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Gradient
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,6 +65,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -71,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
@@ -95,6 +108,7 @@ fun StudioScreen(
     onExportGif: () -> Unit,
     onExportSpriteSheet: () -> Unit,
     onPickSyncFolder: () -> Unit,
+    onPickReferenceImage: () -> Unit,
     onStartMcp: (Int, String) -> Unit,
     onStopMcp: () -> Unit
 ) {
@@ -103,9 +117,19 @@ fun StudioScreen(
     var showMcpSheet by remember { mutableStateOf(false) }
     var showColorPickerSheet by remember { mutableStateOf(false) }
     var showProjectsSheet by remember { mutableStateOf(false) }
+    var showThemeSheet by remember { mutableStateOf(false) }
+    var showResizeDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showNewDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(StudioColors.current) {
+        vm.syncThemeBg(StudioColors.current.bg.toArgb())
+    }
+
+    LaunchedEffect(vm.referenceBitmap) {
+        canvasViewRef?.setReferenceBitmap(vm.referenceBitmap)
+    }
 
     LaunchedEffect(vm.statusMessage) {
         val msg = vm.statusMessage
@@ -147,11 +171,24 @@ fun StudioScreen(
                 onExportGif = { showMoreMenu = false; onExportGif() },
                 onExportSpriteSheet = { showMoreMenu = false; onExportSpriteSheet() },
                 onPickSyncFolder = { showMoreMenu = false; onPickSyncFolder() },
-                onOpenProjects = { showMoreMenu = false; showProjectsSheet = true }
+                onOpenProjects = { showMoreMenu = false; showProjectsSheet = true },
+                onPickReferenceImage = { showMoreMenu = false; onPickReferenceImage() },
+                onOpenResize = { showMoreMenu = false; showResizeDialog = true },
+                onOpenThemes = { showMoreMenu = false; showThemeSheet = true }
             )
 
-            // 2. Quick Modifier Strip (Pixel-Perfect, Sym H/V, Tiled, Brush Size)
+            // 2. Quick Modifier Strip (Pixel-Perfect, Sym H/V, Tiled, Brush Size, Frames)
             ModifierStrip(vm = vm)
+
+            // 2b. Pinned Top Frame Strip (quick animation & ghost frame guide)
+            if (vm.showTopFrameStrip) {
+                PinnedFrameStrip(vm = vm)
+            }
+
+            // 2c. Reference Trace Image Bar (when reference image loaded)
+            if (vm.referenceBitmap != null) {
+                RefTraceBar(vm = vm)
+            }
 
             // 3. Center Full-Bleed OpenGL ES Canvas
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -165,6 +202,7 @@ fun StudioScreen(
                             onHoverPixelChanged = { x, y -> vm.updateHover(x, y) }
                         ).also {
                             it.config = vm.canvasConfig
+                            it.setReferenceBitmap(vm.referenceBitmap)
                             canvasViewRef = it
                         }
                     },
@@ -265,6 +303,7 @@ fun StudioScreen(
 
                     DrawActionPad(
                         drawOnLeft = vm.drawButtonsOnLeft,
+                        activeTool = vm.canvasConfig.tool,
                         modifier = Modifier
                             .align(drawAlign)
                             .padding(12.dp),
@@ -303,7 +342,7 @@ fun StudioScreen(
 
         SnackbarHost(
             hostState = snackbarHostState,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp)
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 128.dp)
         ) { data ->
             Snackbar(
                 snackbarData = data,
@@ -339,6 +378,34 @@ fun StudioScreen(
         )
     }
 
+    if (showThemeSheet) {
+        ThemePickerSheet(
+            onThemeChanged = { theme ->
+                vm.syncThemeBg(theme.bg.toArgb())
+                vm.showStatus("Theme: ${theme.name}")
+            },
+            onDismiss = { showThemeSheet = false }
+        )
+    }
+
+    if (showResizeDialog) {
+        ResizeCanvasDialog(
+            curW = vm.spriteInfo.width,
+            curH = vm.spriteInfo.height,
+            onResize = { nw, nh ->
+                showResizeDialog = false
+                vm.resizeCanvas(nw, nh)
+                canvasViewRef?.fitCanvas()
+            },
+            onUpscale2x = {
+                showResizeDialog = false
+                vm.upscale2xEpx()
+                canvasViewRef?.fitCanvas()
+            },
+            onDismiss = { showResizeDialog = false }
+        )
+    }
+
     if (showNewDialog) {
         NewSpriteDialog(
             onCreate = { w, h, indexed ->
@@ -366,7 +433,10 @@ private fun TopStudioBar(
     onExportGif: () -> Unit,
     onExportSpriteSheet: () -> Unit,
     onPickSyncFolder: () -> Unit,
-    onOpenProjects: () -> Unit
+    onOpenProjects: () -> Unit,
+    onPickReferenceImage: () -> Unit,
+    onOpenResize: () -> Unit,
+    onOpenThemes: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -473,6 +543,9 @@ private fun TopStudioBar(
             ) {
                 DropdownMenuItem(text = { Text("New Sprite", color = StudioColors.TextPrimary) }, onClick = onNewSprite)
                 DropdownMenuItem(text = { Text("Projects & Autosave", color = StudioColors.TextPrimary) }, onClick = onOpenProjects)
+                DropdownMenuItem(text = { Text("App Theme (${StudioThemes.all.size})", color = StudioColors.TextPrimary) }, onClick = onOpenThemes)
+                DropdownMenuItem(text = { Text("Reference Image (Trace)", color = StudioColors.TextPrimary) }, onClick = onPickReferenceImage)
+                DropdownMenuItem(text = { Text("Resize / 2× EPX Upscale", color = StudioColors.TextPrimary) }, onClick = onOpenResize)
                 DropdownMenuItem(text = { Text("Open .aseprite", color = StudioColors.TextPrimary) }, onClick = onOpenAseprite)
                 DropdownMenuItem(text = { Text("Save .aseprite", color = StudioColors.TextPrimary) }, onClick = onSaveAseprite)
                 DropdownMenuItem(text = { Text("Export PNG", color = StudioColors.TextPrimary) }, onClick = onExportPng)
@@ -510,6 +583,7 @@ private fun ModifierStrip(vm: StudioViewModel) {
         QuickTogglePill("SymV", cfg.symmetryV) { vm.toggleSymmetryV() }
         QuickTogglePill("Tile", cfg.tiled) { vm.toggleTiled() }
         QuickTogglePill("Grid", cfg.showGrid) { vm.toggleGrid() }
+        QuickTogglePill("Frames", vm.showTopFrameStrip) { vm.toggleTopFrameStrip() }
         if (cfg.virtualCursor) {
             QuickTogglePill(
                 if (vm.drawButtonsOnLeft) "Draw:L" else "Draw:R",
@@ -524,6 +598,117 @@ private fun ModifierStrip(vm: StudioViewModel) {
                 else -> 1
             }
             vm.setBrushSize(next)
+        }
+    }
+}
+
+@Composable
+private fun PinnedFrameStrip(vm: StudioViewModel) {
+    val info = vm.spriteInfo
+    val listState = rememberLazyListState()
+    LaunchedEffect(info.activeFrame) {
+        if (info.activeFrame in 0 until info.frames.size) {
+            listState.animateScrollToItem(info.activeFrame)
+        }
+    }
+    val ghostLabel = when (vm.canvasConfig.onionMode) {
+        1 -> "Ghost:Prev"
+        2 -> "Ghost:Both"
+        else -> "Ghost:Off"
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioColors.Panel.copy(alpha = 0.72f))
+            .border(1.dp, StudioColors.Border)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        LazyRow(
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            items(info.frames, key = { it.index }) { frame ->
+                val active = frame.index == info.activeFrame
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (active) StudioColors.AccentPrimary else StudioColors.PanelElevated)
+                        .border(
+                            1.dp,
+                            if (active) StudioColors.AccentPrimary else StudioColors.Border,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .clickable { vm.selectFrame(frame.index) }
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        "F${frame.index + 1}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) Color.White else StudioColors.TextPrimary
+                    )
+                }
+            }
+        }
+        QuickTogglePill("+", false) { vm.addFrame(copyActive = false) }
+        QuickTogglePill("Dup", false) { vm.addFrame(copyActive = true) }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (vm.isPlaying) StudioColors.AccentPrimary.copy(alpha = 0.22f) else StudioColors.PanelElevated)
+                .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
+                .clickable { vm.togglePlayback() }
+                .padding(4.dp)
+        ) {
+            Icon(
+                imageVector = if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = "Play/Pause",
+                tint = StudioColors.AccentPrimary,
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        QuickTogglePill(ghostLabel, vm.canvasConfig.onionMode > 0) { vm.cycleOnionMode() }
+    }
+}
+
+@Composable
+private fun RefTraceBar(vm: StudioViewModel) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioColors.PanelElevated)
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+    ) {
+        Text("Ref", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = StudioColors.AccentMcp)
+        Slider(
+            value = vm.canvasConfig.refOpacity,
+            onValueChange = { vm.setRefOpacity(it) },
+            valueRange = 0.05f..0.9f,
+            colors = SliderDefaults.colors(
+                thumbColor = StudioColors.AccentMcp,
+                activeTrackColor = StudioColors.AccentMcp
+            ),
+            modifier = Modifier.weight(1f).height(30.dp)
+        )
+        IconButton(onClick = { vm.toggleRefVisible() }, modifier = Modifier.size(28.dp)) {
+            Icon(
+                if (vm.canvasConfig.refVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                contentDescription = "Toggle Reference",
+                tint = StudioColors.TextPrimary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        IconButton(onClick = { vm.setReferenceImage(null) }, modifier = Modifier.size(28.dp)) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = "Clear Reference",
+                tint = StudioColors.StatusErr,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }
@@ -589,6 +774,7 @@ private fun ArrowNudgePad(
 @Composable
 private fun DrawActionPad(
     drawOnLeft: Boolean,
+    activeTool: CanvasTool,
     modifier: Modifier = Modifier,
     onSwapSide: () -> Unit,
     onDrawDown: () -> Unit,
@@ -597,6 +783,21 @@ private fun DrawActionPad(
     onEraseUp: () -> Unit,
     onPickTap: () -> Unit
 ) {
+    val actionLabel = when (activeTool) {
+        CanvasTool.PENCIL -> "DRAW"
+        CanvasTool.ERASER -> "ERASE"
+        CanvasTool.EYEDROPPER -> "PICK"
+        CanvasTool.BUCKET -> "FILL"
+        CanvasTool.LINE -> "LINE"
+        CanvasTool.RECT -> "RECT"
+        CanvasTool.ELLIPSE -> "OVAL"
+        CanvasTool.SHADING -> "SHADE"
+        CanvasTool.DITHER -> "DITHER"
+        CanvasTool.SELECT -> "SELECT"
+        CanvasTool.WAND -> "WAND"
+        CanvasTool.LASSO -> "LASSO"
+        CanvasTool.STAMP -> "STAMP"
+    }
     val drawBtn: @Composable () -> Unit = {
         Surface(
             shape = RoundedCornerShape(10.dp),
@@ -612,7 +813,7 @@ private fun DrawActionPad(
             }
         ) {
             Text(
-                "DRAW",
+                actionLabel,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White,
@@ -779,7 +980,7 @@ private fun BottomStudioDock(
                     .size(28.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(Color(vm.canvasConfig.colorArgb))
-                    .border(2.dp, Color.White, RoundedCornerShape(6.dp))
+                    .border(2.dp, StudioColors.TextPrimary, RoundedCornerShape(6.dp))
                     .clickable { onOpenColorPicker() }
             )
             Spacer(Modifier.width(8.dp))
@@ -796,7 +997,7 @@ private fun BottomStudioDock(
                             .background(Color(argb))
                             .border(
                                 if (selected) 2.dp else 1.dp,
-                                if (selected) Color.White else StudioColors.Border,
+                                if (selected) StudioColors.TextPrimary else StudioColors.Border,
                                 RoundedCornerShape(5.dp)
                             )
                             .clickable { vm.selectColor(argb) }
@@ -824,6 +1025,8 @@ private fun BottomStudioDock(
                     ToolSpec(CanvasTool.SHADING, "Shade", Icons.Default.Gradient),
                     ToolSpec(CanvasTool.DITHER, "Dither", Icons.Default.GridOn),
                     ToolSpec(CanvasTool.SELECT, "Select", Icons.Default.SelectAll),
+                    ToolSpec(CanvasTool.WAND, "Wand", Icons.Default.AutoAwesome),
+                    ToolSpec(CanvasTool.LASSO, "Lasso", Icons.Default.Gesture),
                     ToolSpec(CanvasTool.STAMP, "Stamp", Icons.Default.ContentPaste)
                 )
             }
@@ -954,6 +1157,62 @@ private fun NewSpriteDialog(
                 onCreate(w, h, indexed)
             }) {
                 Text("Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun ResizeCanvasDialog(
+    curW: Int,
+    curH: Int,
+    onResize: (Int, Int) -> Unit,
+    onUpscale2x: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var wText by remember(curW) { mutableStateOf(curW.toString()) }
+    var hText by remember(curH) { mutableStateOf(curH.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.Panel,
+        title = { Text("Resize / Upscale") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = onUpscale2x,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("2× EPX Pixel-Art Upscale (${curW * 2}×${curH * 2})")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = wText,
+                        onValueChange = { wText = it.filter(Char::isDigit) },
+                        label = { Text("Width") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = hText,
+                        onValueChange = { hText = it.filter(Char::isDigit) },
+                        label = { Text("Height") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val w = wText.toIntOrNull()?.coerceIn(1, 2048) ?: curW
+                val h = hText.toIntOrNull()?.coerceIn(1, 2048) ?: curH
+                onResize(w, h)
+            }) {
+                Text("Resize")
             }
         },
         dismissButton = {

@@ -6,10 +6,10 @@
 namespace pf {
 
 // Composites all visible layers of `frameIdx` into `outRgba` (width * height, 0xAABBGGRR).
-// When `onionSkin` is true, tints frameIdx-1 (cool blue) and frameIdx+1 (warm coral) underneath.
+// onionMode: 0 = off, 1 = previous ghost frame only, 2 = previous + next onion skin.
 void compositeFrame(const SpriteDocument& doc,
                     int frameIdx,
-                    bool onionSkin,
+                    int onionMode,
                     std::vector<uint32_t>& outRgba);
 
 // Alpha-composites a single source pixel over destination using the given BlendMode & opacity (0..255).

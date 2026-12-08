@@ -1,6 +1,7 @@
 package com.bitnib.studio.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.runtime.getValue
@@ -43,6 +44,12 @@ class StudioViewModel {
         private set
 
     var showFloatingPreview by mutableStateOf(false)
+        private set
+
+    var showTopFrameStrip by mutableStateOf(true)
+        private set
+
+    var referenceBitmap by mutableStateOf<Bitmap?>(null)
         private set
 
     var drawButtonsOnLeft by mutableStateOf(true)
@@ -155,8 +162,42 @@ class StudioViewModel {
         canvasConfig = canvasConfig.copy(virtualCursor = !canvasConfig.virtualCursor)
     }
 
-    fun toggleOnionSkin() {
-        canvasConfig = canvasConfig.copy(onionSkin = !canvasConfig.onionSkin)
+    fun cycleOnionMode() {
+        val next = (canvasConfig.onionMode + 1) % 3
+        canvasConfig = canvasConfig.copy(onionMode = next)
+        statusMessage = when (next) {
+            1 -> "Ghost Guide: Previous frame"
+            2 -> "Onion Skin: Prev + Next"
+            else -> "Ghost Guide: Off"
+        }
+    }
+
+    fun toggleTopFrameStrip() {
+        showTopFrameStrip = !showTopFrameStrip
+    }
+
+    fun syncThemeBg(bgArgb: Int) {
+        if (canvasConfig.bgArgb != bgArgb) {
+            canvasConfig = canvasConfig.copy(bgArgb = bgArgb)
+        }
+    }
+
+    fun setReferenceImage(bmp: Bitmap?) {
+        referenceBitmap = bmp
+        if (bmp != null) {
+            canvasConfig = canvasConfig.copy(refVisible = true)
+            statusMessage = "Loaded trace reference (${bmp.width}×${bmp.height})"
+        } else {
+            statusMessage = "Cleared trace reference"
+        }
+    }
+
+    fun setRefOpacity(opacity: Float) {
+        canvasConfig = canvasConfig.copy(refOpacity = opacity.coerceIn(0.05f, 0.9f))
+    }
+
+    fun toggleRefVisible() {
+        canvasConfig = canvasConfig.copy(refVisible = !canvasConfig.refVisible)
     }
 
     fun toggleGrid() {
@@ -278,6 +319,35 @@ class StudioViewModel {
 
     fun setLayerBlendMode(index: Int, blendMode: Int) {
         NativeEngine.setLayerBlendMode(index, blendMode)
+    }
+
+    fun moveLayer(index: Int, delta: Int) {
+        NativeEngine.moveLayer(index, delta)
+    }
+
+    fun duplicateLayer(index: Int) {
+        NativeEngine.duplicateLayer(index)
+    }
+
+    fun mergeLayerDown(index: Int) {
+        if (NativeEngine.mergeLayerDown(index)) {
+            statusMessage = "Merged layer down"
+        }
+    }
+
+    fun resizeCanvas(newW: Int, newH: Int) {
+        if (NativeEngine.resizeCanvas(newW, newH)) {
+            statusMessage = "Resized canvas to ${newW}×${newH}"
+        }
+    }
+
+    fun upscale2xEpx() {
+        if (NativeEngine.upscale2xEpx()) {
+            val info = NativeEngine.getSpriteInfo()
+            statusMessage = "2× EPX Upscaled to ${info.width}×${info.height}"
+        } else {
+            statusMessage = "Canvas too large for 2× upscale (max 2048)"
+        }
     }
 
     fun addFrame(copyActive: Boolean) {

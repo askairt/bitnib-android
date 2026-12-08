@@ -258,7 +258,7 @@ class McpProtocol(
                     val info = engine.getSpriteInfo()
                     val frameIdx = args.optInt("frameIndex", info.activeFrame)
                     val scale = args.optInt("scale", 4).coerceIn(1, 16)
-                    val pixels = engine.getCompositeRgba(frameIdx, onionSkin = false)
+                    val pixels = engine.getCompositeRgba(frameIdx, onionMode = 0)
                     val png = pngEncoder(pixels, info.width, info.height, scale)
                     val b64 = Base64.getEncoder().encodeToString(png)
                     appendLog(name, "Rendered frame $frameIdx (${scale}x)", true)
@@ -385,7 +385,7 @@ class McpProtocol(
                 "get_cel_grid" -> {
                     val info = engine.getSpriteInfo()
                     val frameIdx = args.optInt("frameIndex", info.activeFrame)
-                    val pixels = engine.getCompositeRgba(frameIdx, onionSkin = false)
+                    val pixels = engine.getCompositeRgba(frameIdx, onionMode = 0)
                     val symbols = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
                     val colorToSym = LinkedHashMap<Int, Char>()
                     val palJson = JSONObject()
