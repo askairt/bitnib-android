@@ -8,6 +8,12 @@ Clean-room, phone-first Android-native pixel art studio built with **Kotlin + Je
 
 ## Screenshots & Demo
 
+<p align="center">
+  <img src="docs/media/bitnib-mcp-promo.gif" width="240" alt="Bitnib MCP 24FPS Motion Graphics Demo" />
+  <br />
+  <sub><b>9:16 · 288×512 · 24 FPS (120 frames, 5s loop)</b> — Generated live on-device via <b>Bitnib MCP</b> (<code>draw_image</code>) and exported as crisp pixel-art <code>GIF89a</code> (<code>export_gif</code>).</sub>
+</p>
+
 **Video Demo:** [Watch Bitnib v0.5.0 Demo (MP4)](docs/media/bitnib-demo.mp4)
 
 | Studio Canvas & Floating Preview | Color Picker & Hue-Shifted Ramps |
