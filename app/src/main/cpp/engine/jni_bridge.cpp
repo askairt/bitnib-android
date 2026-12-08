@@ -57,12 +57,12 @@ std::string jstringToStd(JNIEnv* env, jstring js) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeGetRevision(JNIEnv*, jobject) {
+Java_com_bitnib_studio_engine_NativeEngine_nativeGetRevision(JNIEnv*, jobject) {
     return static_cast<jlong>(engine().revision.load(std::memory_order_relaxed));
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeNewSprite(
+Java_com_bitnib_studio_engine_NativeEngine_nativeNewSprite(
         JNIEnv*, jobject, jint width, jint height, jint colorMode) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -72,7 +72,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeNewSprite(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeLoadAseprite(
+Java_com_bitnib_studio_engine_NativeEngine_nativeLoadAseprite(
         JNIEnv* env, jobject, jbyteArray bytes) {
     if (!bytes) return JNI_FALSE;
     jsize len = env->GetArrayLength(bytes);
@@ -92,7 +92,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeLoadAseprite(
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeSaveAseprite(JNIEnv* env, jobject) {
+Java_com_bitnib_studio_engine_NativeEngine_nativeSaveAseprite(JNIEnv* env, jobject) {
     auto& e = engine();
     std::vector<uint8_t> out;
     {
@@ -108,7 +108,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeSaveAseprite(JNIEnv* env, j
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeGetSpriteInfoJson(JNIEnv* env, jobject) {
+Java_com_bitnib_studio_engine_NativeEngine_nativeGetSpriteInfoJson(JNIEnv* env, jobject) {
     auto& e = engine();
     std::string json;
     {
@@ -119,7 +119,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeGetSpriteInfoJson(JNIEnv* e
 }
 
 JNIEXPORT jintArray JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeGetCompositeRgba(
+Java_com_bitnib_studio_engine_NativeEngine_nativeGetCompositeRgba(
         JNIEnv* env, jobject, jint frameIndex, jboolean onionSkin) {
     auto& e = engine();
     std::vector<uint32_t> pixels;
@@ -137,7 +137,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeGetCompositeRgba(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeGetPixelArgb(
+Java_com_bitnib_studio_engine_NativeEngine_nativeGetPixelArgb(
         JNIEnv*, jobject, jint x, jint y) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -149,7 +149,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeGetPixelArgb(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeBeginStroke(
+Java_com_bitnib_studio_engine_NativeEngine_nativeBeginStroke(
         JNIEnv*, jobject, jint x, jint y, jint toolMode, jint argbColor,
         jint brushSize, jboolean pixelPerfect, jboolean symH, jboolean symV, jboolean tiled) {
     auto& e = engine();
@@ -162,7 +162,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeBeginStroke(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeMoveStroke(
+Java_com_bitnib_studio_engine_NativeEngine_nativeMoveStroke(
         JNIEnv*, jobject, jint x, jint y) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -171,7 +171,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeMoveStroke(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeEndStroke(JNIEnv*, jobject) {
+Java_com_bitnib_studio_engine_NativeEngine_nativeEndStroke(JNIEnv*, jobject) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
     pf::endStroke(e.doc, e.stroke);
@@ -179,7 +179,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeEndStroke(JNIEnv*, jobject)
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeDrawPixels(
+Java_com_bitnib_studio_engine_NativeEngine_nativeDrawPixels(
         JNIEnv* env, jobject, jintArray xs, jintArray ys, jintArray argbColors,
         jboolean symH, jboolean symV, jboolean tiled) {
     if (!xs || !ys || !argbColors) return;
@@ -205,7 +205,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeDrawPixels(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeDrawLine(
+Java_com_bitnib_studio_engine_NativeEngine_nativeDrawLine(
         JNIEnv*, jobject, jint x0, jint y0, jint x1, jint y1, jint argbColor, jboolean erase,
         jint brushSize, jboolean symH, jboolean symV, jboolean tiled) {
     auto& e = engine();
@@ -218,7 +218,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeDrawLine(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeDrawRect(
+Java_com_bitnib_studio_engine_NativeEngine_nativeDrawRect(
         JNIEnv*, jobject, jint x0, jint y0, jint x1, jint y1, jint argbColor,
         jboolean filled, jboolean erase, jint brushSize, jboolean symH, jboolean symV, jboolean tiled) {
     auto& e = engine();
@@ -231,7 +231,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeDrawRect(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeDrawEllipse(
+Java_com_bitnib_studio_engine_NativeEngine_nativeDrawEllipse(
         JNIEnv*, jobject, jint x0, jint y0, jint x1, jint y1, jint argbColor,
         jboolean filled, jboolean erase, jint brushSize, jboolean symH, jboolean symV, jboolean tiled) {
     auto& e = engine();
@@ -244,7 +244,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeDrawEllipse(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeFloodFill(
+Java_com_bitnib_studio_engine_NativeEngine_nativeFloodFill(
         JNIEnv*, jobject, jint x, jint y, jint argbColor, jboolean contiguous, jboolean tiled) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -256,7 +256,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeFloodFill(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeApplyOutline(
+Java_com_bitnib_studio_engine_NativeEngine_nativeApplyOutline(
         JNIEnv*, jobject, jint argbColor, jboolean eightWay) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -267,7 +267,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeApplyOutline(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeRotSpriteCel(
+Java_com_bitnib_studio_engine_NativeEngine_nativeRotSpriteCel(
         JNIEnv*, jobject, jfloat angleDegrees) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -276,7 +276,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeRotSpriteCel(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeAddLayer(
+Java_com_bitnib_studio_engine_NativeEngine_nativeAddLayer(
         JNIEnv* env, jobject, jstring name) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -293,7 +293,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeAddLayer(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeRemoveLayer(
+Java_com_bitnib_studio_engine_NativeEngine_nativeRemoveLayer(
         JNIEnv*, jobject, jint layerIndex) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -318,7 +318,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeRemoveLayer(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeSetLayerVisibility(
+Java_com_bitnib_studio_engine_NativeEngine_nativeSetLayerVisibility(
         JNIEnv*, jobject, jint layerIndex, jboolean visible) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -330,7 +330,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeSetLayerVisibility(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeSetLayerOpacity(
+Java_com_bitnib_studio_engine_NativeEngine_nativeSetLayerOpacity(
         JNIEnv*, jobject, jint layerIndex, jint opacity) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -342,7 +342,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeSetLayerOpacity(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeAddFrame(
+Java_com_bitnib_studio_engine_NativeEngine_nativeAddFrame(
         JNIEnv*, jobject, jint durationMs, jboolean copyActive) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -361,7 +361,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeAddFrame(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeDeleteFrame(
+Java_com_bitnib_studio_engine_NativeEngine_nativeDeleteFrame(
         JNIEnv*, jobject, jint frameIndex) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -377,7 +377,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeDeleteFrame(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeSetActiveLayerFrame(
+Java_com_bitnib_studio_engine_NativeEngine_nativeSetActiveLayerFrame(
         JNIEnv*, jobject, jint layerIndex, jint frameIndex) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
@@ -391,7 +391,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeSetActiveLayerFrame(
 }
 
 JNIEXPORT void JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeSetPalette(
+Java_com_bitnib_studio_engine_NativeEngine_nativeSetPalette(
         JNIEnv* env, jobject, jintArray argbColors) {
     if (!argbColors) return;
     jsize n = env->GetArrayLength(argbColors);
@@ -410,7 +410,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeSetPalette(
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeUndo(JNIEnv*, jobject) {
+Java_com_bitnib_studio_engine_NativeEngine_nativeUndo(JNIEnv*, jobject) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
     if (e.undo.undo(e.doc)) {
@@ -421,7 +421,7 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeUndo(JNIEnv*, jobject) {
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeRedo(JNIEnv*, jobject) {
+Java_com_bitnib_studio_engine_NativeEngine_nativeRedo(JNIEnv*, jobject) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
     if (e.undo.redo(e.doc)) {
@@ -432,14 +432,14 @@ Java_com_pixelforge_studio_engine_NativeEngine_nativeRedo(JNIEnv*, jobject) {
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeCanUndo(JNIEnv*, jobject) {
+Java_com_bitnib_studio_engine_NativeEngine_nativeCanUndo(JNIEnv*, jobject) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
     return e.undo.canUndo() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_pixelforge_studio_engine_NativeEngine_nativeCanRedo(JNIEnv*, jobject) {
+Java_com_bitnib_studio_engine_NativeEngine_nativeCanRedo(JNIEnv*, jobject) {
     auto& e = engine();
     std::lock_guard<std::mutex> lock(e.mtx);
     return e.undo.canRedo() ? JNI_TRUE : JNI_FALSE;

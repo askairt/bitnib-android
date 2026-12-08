@@ -2,12 +2,41 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="16"
-    android:viewportHeight="16">
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Nib collar / ferrule -->
+    <path
+        android:fillColor="#8F99AB"
+        android:pathData="M9,5h6v2h-6z" />
+    <path
+        android:fillColor="#5A6988"
+        android:pathData="M13,5h2v2h-2z" />
+
+    <!-- Nib main silhouette (coral #FF6B4A) -->
     <path
         android:fillColor="#FF6B4A"
-        android:pathData="M4,4h8v2h-8zM4,6h2v6h-2zM10,6h2v3h-2zM6,9h4v2h-4z" />
+        android:pathData="M8,7h8v3h-8zM7,10h10v2h-10zM8,12h8v2h-8zM9,14h6v1h-6zM10,15h4v1h-4zM11,16h2v1h-2z" />
+
+    <!-- Left highlight bevel -->
+    <path
+        android:fillColor="#FF9A7B"
+        android:pathData="M8,7h2v3h-2zM7,10h2v2h-2zM8,12h2v2h-2zM9,14h1v1h-1z" />
+
+    <!-- Right shadow bevel -->
+    <path
+        android:fillColor="#C9452B"
+        android:pathData="M14,7h2v3h-2zM15,10h2v2h-2zM14,12h2v2h-2zM14,14h1v1h-1z" />
+
+    <!-- Breather hole & nib slit -->
+    <path
+        android:fillColor="#0E1014"
+        android:pathData="M11,10h2v2h-2zM11.5,12h1v4h-1z" />
+
+    <!-- Cyan pixel ink drop -->
     <path
         android:fillColor="#38BDF8"
-        android:pathData="M10,10h2v2h-2z" />
+        android:pathData="M11,18h2v2h-2z" />
+    <path
+        android:fillColor="#BAE6FD"
+        android:pathData="M11,18h1v1h-1z" />
 </vector>

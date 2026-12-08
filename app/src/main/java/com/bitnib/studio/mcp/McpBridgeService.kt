@@ -1,4 +1,4 @@
-package com.pixelforge.studio.mcp
+package com.bitnib.studio.mcp
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -10,8 +10,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import com.pixelforge.studio.MainActivity
-import com.pixelforge.studio.engine.NativeEngine
+import com.bitnib.studio.MainActivity
+import com.bitnib.studio.engine.NativeEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -116,7 +116,7 @@ class McpBridgeService : Service() {
         )
 
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("PixelForge MCP Bridge Active")
+            .setContentTitle("Bitnib MCP Bridge Active")
             .setContentText("Listening on http://127.0.0.1:$port/mcp")
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
             .setContentIntent(openIntent)
@@ -128,10 +128,10 @@ class McpBridgeService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "pixelforge_mcp_bridge"
+        private const val CHANNEL_ID = "bitnib_mcp_bridge"
         private const val NOTIFICATION_ID = 4201
-        const val ACTION_START = "com.pixelforge.studio.action.START_MCP"
-        const val ACTION_STOP = "com.pixelforge.studio.action.STOP_MCP"
+        const val ACTION_START = "com.bitnib.studio.action.START_MCP"
+        const val ACTION_STOP = "com.bitnib.studio.action.STOP_MCP"
         const val EXTRA_PORT = "port"
         const val EXTRA_TOKEN = "token"
 

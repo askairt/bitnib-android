@@ -1,10 +1,10 @@
-package com.pixelforge.studio.mcp
+package com.bitnib.studio.mcp
 
-import com.pixelforge.studio.engine.DrawOptions
-import com.pixelforge.studio.engine.FrameInfo
-import com.pixelforge.studio.engine.LayerInfo
-import com.pixelforge.studio.engine.SpriteCommandTarget
-import com.pixelforge.studio.engine.SpriteInfo
+import com.bitnib.studio.engine.DrawOptions
+import com.bitnib.studio.engine.FrameInfo
+import com.bitnib.studio.engine.LayerInfo
+import com.bitnib.studio.engine.SpriteCommandTarget
+import com.bitnib.studio.engine.SpriteInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
@@ -14,6 +14,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Base64
 
 class McpProtocolTest {
 
@@ -115,7 +116,7 @@ class McpProtocolTest {
         val obj = JSONObject(initReply!!)
         assertEquals(1, obj.getInt("id"))
         val result = obj.getJSONObject("result")
-        assertEquals("pixelforge-android", result.getJSONObject("serverInfo").getString("name"))
+        assertEquals("bitnib-android", result.getJSONObject("serverInfo").getString("name"))
 
         // Notification has no id -> returns null (HTTP 202)
         val notifReply = proto.handleJsonRpc("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")
@@ -131,6 +132,7 @@ class McpProtocolTest {
         assertTrue(names.contains("get_sprite_info"))
         assertTrue(names.contains("draw_pixels"))
         assertTrue(names.contains("render_preview"))
+        assertTrue(names.contains("export_gif"))
         assertTrue(names.contains("undo"))
     }
 
@@ -151,6 +153,17 @@ class McpProtocolTest {
         )!!
         val previewContent = JSONObject(previewReply).getJSONObject("result").getJSONArray("content")
         assertEquals("image", previewContent.getJSONObject(0).getString("type"))
+
+        val gifReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"export_gif","arguments":{"scale":2}}}"""
+        )!!
+        val gifResult = JSONObject(gifReply).getJSONObject("result")
+        assertFalse(gifResult.getBoolean("isError"))
+        val gifImg = gifResult.getJSONArray("content").getJSONObject(0)
+        assertEquals("image/gif", gifImg.getString("mimeType"))
+        val gifBytes = Base64.getDecoder().decode(gifImg.getString("data"))
+        assertEquals("GIF89a", String(gifBytes, 0, 6, Charsets.US_ASCII))
+        assertEquals(0x3B.toByte(), gifBytes.last())
 
         val unknownMethodReply = proto.handleJsonRpc(
             """{"jsonrpc":"2.0","id":5,"method":"nope/method"}"""

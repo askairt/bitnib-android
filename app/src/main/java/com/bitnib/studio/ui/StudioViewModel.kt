@@ -1,4 +1,4 @@
-package com.pixelforge.studio.ui
+package com.bitnib.studio.ui
 
 import android.content.Context
 import android.net.Uri
@@ -7,14 +7,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.pixelforge.studio.canvas.CanvasConfig
-import com.pixelforge.studio.canvas.CanvasTool
-import com.pixelforge.studio.engine.NativeEngine
-import com.pixelforge.studio.engine.SpriteInfo
-import com.pixelforge.studio.mcp.McpBridgeService
-import com.pixelforge.studio.mcp.McpBridgeState
-import com.pixelforge.studio.mcp.McpLogEntry
-import com.pixelforge.studio.storage.StorageExporter
+import com.bitnib.studio.canvas.CanvasConfig
+import com.bitnib.studio.canvas.CanvasTool
+import com.bitnib.studio.engine.NativeEngine
+import com.bitnib.studio.engine.SpriteInfo
+import com.bitnib.studio.mcp.McpBridgeService
+import com.bitnib.studio.mcp.McpBridgeState
+import com.bitnib.studio.mcp.McpLogEntry
+import com.bitnib.studio.storage.StorageExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -235,7 +235,7 @@ class StudioViewModel {
 
                 val aseBytes = NativeEngine.saveAseprite()
                 val aseUri = DocumentsContract.createDocument(
-                    context.contentResolver, parentUri, "application/octet-stream", "pixelforge_active.aseprite"
+                    context.contentResolver, parentUri, "application/octet-stream", "bitnib_active.aseprite"
                 )
                 if (aseUri != null) {
                     StorageExporter.writeUriBytes(context, aseUri, aseBytes)
@@ -243,7 +243,7 @@ class StudioViewModel {
 
                 val sheet = StorageExporter.buildSpriteSheet(NativeEngine)
                 val pngUri = DocumentsContract.createDocument(
-                    context.contentResolver, parentUri, "image/png", "pixelforge_sheet.png"
+                    context.contentResolver, parentUri, "image/png", "bitnib_sheet.png"
                 )
                 if (pngUri != null) {
                     StorageExporter.writeUriBytes(context, pngUri, sheet.pngBytes)

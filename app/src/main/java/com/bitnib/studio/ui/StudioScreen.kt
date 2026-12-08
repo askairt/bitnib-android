@@ -1,4 +1,4 @@
-package com.pixelforge.studio.ui
+package com.bitnib.studio.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,8 +73,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.pixelforge.studio.canvas.CanvasTool
-import com.pixelforge.studio.canvas.PixelCanvasView
+import com.bitnib.studio.canvas.CanvasTool
+import com.bitnib.studio.canvas.PixelCanvasView
 
 @Composable
 fun StudioScreen(
@@ -83,6 +83,7 @@ fun StudioScreen(
     onSaveAseprite: () -> Unit,
     onExportPng: () -> Unit,
     onExportWebp: () -> Unit,
+    onExportGif: () -> Unit,
     onExportSpriteSheet: () -> Unit,
     onPickSyncFolder: () -> Unit,
     onStartMcp: (Int, String) -> Unit,
@@ -133,6 +134,7 @@ fun StudioScreen(
                 onSaveAseprite = { showMoreMenu = false; onSaveAseprite() },
                 onExportPng = { showMoreMenu = false; onExportPng() },
                 onExportWebp = { showMoreMenu = false; onExportWebp() },
+                onExportGif = { showMoreMenu = false; onExportGif() },
                 onExportSpriteSheet = { showMoreMenu = false; onExportSpriteSheet() },
                 onPickSyncFolder = { showMoreMenu = false; onPickSyncFolder() }
             )
@@ -250,6 +252,7 @@ private fun TopStudioBar(
     onSaveAseprite: () -> Unit,
     onExportPng: () -> Unit,
     onExportWebp: () -> Unit,
+    onExportGif: () -> Unit,
     onExportSpriteSheet: () -> Unit,
     onPickSyncFolder: () -> Unit
 ) {
@@ -261,7 +264,7 @@ private fun TopStudioBar(
             .padding(horizontal = 6.dp, vertical = 4.dp)
     ) {
         Text(
-            "PixelForge",
+            "Bitnib",
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
             color = StudioColors.TextPrimary,
@@ -351,6 +354,7 @@ private fun TopStudioBar(
                 DropdownMenuItem(text = { Text("Save .aseprite", color = StudioColors.TextPrimary) }, onClick = onSaveAseprite)
                 DropdownMenuItem(text = { Text("Export PNG", color = StudioColors.TextPrimary) }, onClick = onExportPng)
                 DropdownMenuItem(text = { Text("Export WebP", color = StudioColors.TextPrimary) }, onClick = onExportWebp)
+                DropdownMenuItem(text = { Text("Export Animated GIF", color = StudioColors.TextPrimary) }, onClick = onExportGif)
                 DropdownMenuItem(text = { Text("Export Sprite Sheet + JSON", color = StudioColors.TextPrimary) }, onClick = onExportSpriteSheet)
                 DropdownMenuItem(
                     text = { Text("Apply 1px Outline", color = StudioColors.TextPrimary) },

@@ -1,2 +1,2 @@
 # Keep native JNI methods
--keep class com.pixelforge.studio.engine.NativeEngine { *; }
+-keep class com.bitnib.studio.engine.NativeEngine { *; }

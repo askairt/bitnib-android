@@ -5,13 +5,13 @@ plugins {
 }
 
 android {
-    namespace = "com.pixelforge.studio"
+    namespace = "com.bitnib.studio"
     compileSdk = 34
     buildToolsVersion = "34.0.0"
     ndkVersion = "26.1.10909125"
 
     defaultConfig {
-        applicationId = "com.pixelforge.studio"
+        applicationId = "com.bitnib.studio"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

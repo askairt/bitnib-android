@@ -1,10 +1,10 @@
-package com.pixelforge.studio.storage
+package com.bitnib.studio.storage
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import com.pixelforge.studio.engine.SpriteCommandTarget
+import com.bitnib.studio.engine.SpriteCommandTarget
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -91,7 +91,7 @@ object StorageExporter {
         }
 
         val metaJson = JSONObject()
-            .put("app", "PixelForge Android")
+            .put("app", "Bitnib Android")
             .put("version", "1.0")
             .put("format", "RGBA8888")
             .put("size", JSONObject().put("w", sheetW).put("h", sheetH))
@@ -110,6 +110,19 @@ object StorageExporter {
             sheetWidth = sheetW,
             sheetHeight = sheetH
         )
+    }
+
+    fun encodeAnimatedGif(engine: SpriteCommandTarget, scale: Int = 1): ByteArray {
+        val info = engine.getSpriteInfo()
+        val count = info.frameCount.coerceAtLeast(1)
+        val frames = buildList {
+            for (fi in 0 until count) {
+                val pixels = engine.getCompositeRgba(fi, onionSkin = false)
+                val dur = info.frames.getOrNull(fi)?.durationMs ?: 100
+                add(GifEncoder.FramePixels(pixels, dur))
+            }
+        }
+        return GifEncoder.encode(info.width, info.height, frames, scale)
     }
 
     fun writeUriBytes(context: Context, uri: Uri, bytes: ByteArray) {

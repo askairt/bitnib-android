@@ -2,9 +2,16 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="16"
-    android:viewportHeight="16">
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Subtle pixel frame -->
     <path
         android:fillColor="#0E1014"
-        android:pathData="M0,0h16v16h-16z" />
+        android:pathData="M0,0h24v24h-24z" />
+    <path
+        android:fillColor="#171A21"
+        android:pathData="M2,2h20v20h-20z" />
+    <path
+        android:fillColor="#0E1014"
+        android:pathData="M3,3h18v18h-18z" />
 </vector>

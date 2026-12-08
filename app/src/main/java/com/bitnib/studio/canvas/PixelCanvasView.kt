@@ -1,10 +1,10 @@
-package com.pixelforge.studio.canvas
+package com.bitnib.studio.canvas
 
 import android.content.Context
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
-import com.pixelforge.studio.engine.NativeEngine
+import com.bitnib.studio.engine.NativeEngine
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -317,7 +317,7 @@ class PixelCanvasView(
 
     private fun beginToolAt(px: Int, py: Int, tool: CanvasTool) {
         val c = config
-        val opts = com.pixelforge.studio.engine.DrawOptions(
+        val opts = com.bitnib.studio.engine.DrawOptions(
             brushSize = c.brushSize,
             pixelPerfect = c.pixelPerfect,
             symmetryH = c.symmetryH,
@@ -326,19 +326,19 @@ class PixelCanvasView(
         )
         when (tool) {
             CanvasTool.PENCIL -> {
-                NativeEngine.beginStroke(px, py, com.pixelforge.studio.engine.StrokeToolMode.PENCIL, c.colorArgb, opts)
+                NativeEngine.beginStroke(px, py, com.bitnib.studio.engine.StrokeToolMode.PENCIL, c.colorArgb, opts)
                 isStrokeActive = true
             }
             CanvasTool.ERASER -> {
-                NativeEngine.beginStroke(px, py, com.pixelforge.studio.engine.StrokeToolMode.ERASER, 0, opts)
+                NativeEngine.beginStroke(px, py, com.bitnib.studio.engine.StrokeToolMode.ERASER, 0, opts)
                 isStrokeActive = true
             }
             CanvasTool.SHADING -> {
-                NativeEngine.beginStroke(px, py, com.pixelforge.studio.engine.StrokeToolMode.SHADING, c.colorArgb, opts)
+                NativeEngine.beginStroke(px, py, com.bitnib.studio.engine.StrokeToolMode.SHADING, c.colorArgb, opts)
                 isStrokeActive = true
             }
             CanvasTool.DITHER -> {
-                NativeEngine.beginStroke(px, py, com.pixelforge.studio.engine.StrokeToolMode.DITHER, c.colorArgb, opts)
+                NativeEngine.beginStroke(px, py, com.bitnib.studio.engine.StrokeToolMode.DITHER, c.colorArgb, opts)
                 isStrokeActive = true
             }
             CanvasTool.EYEDROPPER -> {
@@ -380,7 +380,7 @@ class PixelCanvasView(
 
     private fun endToolAt(px: Int, py: Int, tool: CanvasTool) {
         val c = config
-        val opts = com.pixelforge.studio.engine.DrawOptions(
+        val opts = com.bitnib.studio.engine.DrawOptions(
             brushSize = c.brushSize,
             pixelPerfect = c.pixelPerfect,
             symmetryH = c.symmetryH,

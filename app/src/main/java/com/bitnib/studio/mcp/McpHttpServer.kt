@@ -1,4 +1,4 @@
-package com.pixelforge.studio.mcp
+package com.bitnib.studio.mcp
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

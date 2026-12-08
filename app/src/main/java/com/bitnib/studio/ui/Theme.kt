@@ -1,4 +1,4 @@
-package com.pixelforge.studio.ui
+package com.bitnib.studio.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -32,7 +32,7 @@ private val StudioColorScheme = darkColorScheme(
 )
 
 @Composable
-fun PixelForgeTheme(content: @Composable () -> Unit) {
+fun BitnibTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = StudioColorScheme,
         content = content

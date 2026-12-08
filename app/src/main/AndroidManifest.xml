@@ -17,7 +17,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.PixelForge">
+        android:theme="@style/Theme.Bitnib">
 
         <activity
             android:name=".MainActivity"

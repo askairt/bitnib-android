@@ -1,8 +1,8 @@
-package com.pixelforge.studio.mcp
+package com.bitnib.studio.mcp
 
-import com.pixelforge.studio.engine.DrawOptions
-import com.pixelforge.studio.engine.SpriteCommandTarget
-import com.pixelforge.studio.storage.StorageExporter
+import com.bitnib.studio.engine.DrawOptions
+import com.bitnib.studio.engine.SpriteCommandTarget
+import com.bitnib.studio.storage.StorageExporter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,7 +86,7 @@ class McpProtocol(
                     .put(
                         "serverInfo",
                         JSONObject()
-                            .put("name", "pixelforge-android")
+                            .put("name", "bitnib-android")
                             .put("version", "1.0.0")
                     )
                 appendLog("initialize", "Client connected ($clientProto)", true)
@@ -300,6 +300,34 @@ class McpProtocol(
                                     JSONObject()
                                         .put("type", "text")
                                         .put("text", sheet.jsonMetadata)
+                                )
+                        )
+                }
+
+                "export_gif" -> {
+                    val scale = args.optInt("scale", 4).coerceIn(1, 8)
+                    val gifBytes = StorageExporter.encodeAnimatedGif(engine, scale)
+                    val b64 = Base64.getEncoder().encodeToString(gifBytes)
+                    val info = engine.getSpriteInfo()
+                    appendLog(name, "Exported GIF (${info.frameCount} frames, ${scale}x)", true)
+                    JSONObject()
+                        .put("isError", false)
+                        .put(
+                            "content",
+                            JSONArray()
+                                .put(
+                                    JSONObject()
+                                        .put("type", "image")
+                                        .put("data", b64)
+                                        .put("mimeType", "image/gif")
+                                )
+                                .put(
+                                    JSONObject()
+                                        .put("type", "text")
+                                        .put(
+                                            "text",
+                                            "Exported animated GIF (${info.width * scale}x${info.height * scale}, ${info.frameCount} frames, ${gifBytes.size} bytes)"
+                                        )
                                 )
                         )
                 }
@@ -540,6 +568,13 @@ class McpProtocol(
                     "export_sprite_sheet",
                     "Exports all frames packed into a sprite sheet PNG and Aseprite JSON metadata.",
                     JSONObject().put("columns", prop("integer", "Number of columns (0 = single row)"))
+                )
+            )
+            put(
+                toolDef(
+                    "export_gif",
+                    "Exports all animation frames as an animated GIF89a image (base64).",
+                    JSONObject().put("scale", prop("integer", "Nearest-neighbor scale factor (1..8, default 4)"))
                 )
             )
             put(toolDef("undo", "Undoes the most recent edit."))

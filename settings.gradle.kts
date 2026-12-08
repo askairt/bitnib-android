@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PixelForge"
+rootProject.name = "Bitnib"
 include(":app")

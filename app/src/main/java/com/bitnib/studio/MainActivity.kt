@@ -1,4 +1,4 @@
-package com.pixelforge.studio
+package com.bitnib.studio
 
 import android.Manifest
 import android.content.Intent
@@ -8,14 +8,19 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import com.pixelforge.studio.engine.NativeEngine
-import com.pixelforge.studio.mcp.McpBridgeService
-import com.pixelforge.studio.mcp.McpBridgeState
-import com.pixelforge.studio.storage.StorageExporter
-import com.pixelforge.studio.ui.PixelForgeTheme
-import com.pixelforge.studio.ui.StudioScreen
-import com.pixelforge.studio.ui.StudioViewModel
+import com.bitnib.studio.engine.NativeEngine
+import com.bitnib.studio.mcp.McpBridgeService
+import com.bitnib.studio.mcp.McpBridgeState
+import com.bitnib.studio.storage.StorageExporter
+import com.bitnib.studio.ui.BitnibTheme
+import com.bitnib.studio.ui.SplashOverlay
+import com.bitnib.studio.ui.StudioScreen
+import com.bitnib.studio.ui.StudioViewModel
 
 class MainActivity : ComponentActivity() {
 
@@ -70,6 +75,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val exportGifLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/gif")
+    ) { uri ->
+        if (uri != null) {
+            val gif = StorageExporter.encodeAnimatedGif(NativeEngine, scale = 1)
+            StorageExporter.writeUriBytes(this, uri, gif)
+            vm.showStatus("Exported Animated GIF (${gif.size} bytes)")
+        }
+    }
+
     private val exportSheetPngLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("image/png")
     ) { uri ->
@@ -114,18 +129,23 @@ class MainActivity : ComponentActivity() {
         vm = StudioViewModel()
 
         setContent {
-            PixelForgeTheme {
+            var showSplash by remember { mutableStateOf(true) }
+            BitnibTheme {
                 StudioScreen(
                     vm = vm,
                     onOpenAseprite = { openAsepriteLauncher.launch(arrayOf("*/*")) },
                     onSaveAseprite = { saveAsepriteLauncher.launch("sprite.aseprite") },
                     onExportPng = { exportPngLauncher.launch("sprite.png") },
                     onExportWebp = { exportWebpLauncher.launch("sprite.webp") },
+                    onExportGif = { exportGifLauncher.launch("animation.gif") },
                     onExportSpriteSheet = { exportSheetPngLauncher.launch("spritesheet.png") },
                     onPickSyncFolder = { pickSyncFolderLauncher.launch(null) },
                     onStartMcp = { port, token -> startMcpBridge(port, token) },
                     onStopMcp = { McpBridgeService.stop(this) }
                 )
+                if (showSplash) {
+                    SplashOverlay(onFinished = { showSplash = false })
+                }
             }
         }
     }

@@ -1,4 +1,4 @@
-package com.pixelforge.studio.ui
+package com.bitnib.studio.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -44,8 +44,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pixelforge.studio.mcp.McpBridgeService
-import com.pixelforge.studio.mcp.McpBridgeState
+import com.bitnib.studio.mcp.McpBridgeService
+import com.bitnib.studio.mcp.McpBridgeState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,7 +141,7 @@ fun McpBridgeSheet(
             OutlinedButton(
                 onClick = {
                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("PixelForge MCP Config", mcpConfigSnippet))
+                    cb.setPrimaryClip(ClipData.newPlainText("Bitnib MCP Config", mcpConfigSnippet))
                     vm.showStatus("Copied Termux MCP config to clipboard")
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -221,7 +221,7 @@ private fun buildTermuxMcpConfig(port: Int, token: String): String {
     return """
 {
   "mcpServers": {
-    "pixelforge": {
+    "Bitnib": {
       "type": "http",
       "url": "http://127.0.0.1:$port/mcp"$headersBlock
     }

@@ -1,4 +1,4 @@
-package com.pixelforge.studio.ui
+package com.bitnib.studio.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border

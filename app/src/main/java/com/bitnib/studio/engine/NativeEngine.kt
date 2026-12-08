@@ -1,4 +1,4 @@
-package com.pixelforge.studio.engine
+package com.bitnib.studio.engine
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 object NativeEngine : SpriteCommandTarget {
     init {
-        System.loadLibrary("pixelforge_engine")
+        System.loadLibrary("bitnib_engine")
     }
 
     private val _revision = MutableStateFlow(1L)
