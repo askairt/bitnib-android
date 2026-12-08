@@ -1,0 +1,739 @@
+package com.pixelforge.studio.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.Gradient
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.pixelforge.studio.canvas.CanvasTool
+import com.pixelforge.studio.canvas.PixelCanvasView
+
+@Composable
+fun StudioScreen(
+    vm: StudioViewModel,
+    onOpenAseprite: () -> Unit,
+    onSaveAseprite: () -> Unit,
+    onExportPng: () -> Unit,
+    onExportWebp: () -> Unit,
+    onExportSpriteSheet: () -> Unit,
+    onPickSyncFolder: () -> Unit,
+    onStartMcp: (Int, String) -> Unit,
+    onStopMcp: () -> Unit
+) {
+    var canvasViewRef by remember { mutableStateOf<PixelCanvasView?>(null) }
+    var showTimelineSheet by remember { mutableStateOf(false) }
+    var showMcpSheet by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var showNewDialog by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(vm.statusMessage) {
+        val msg = vm.statusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            vm.clearStatus()
+        }
+    }
+
+    // Trigger GL canvas redraw whenever config or revision changes
+    LaunchedEffect(vm.canvasConfig, vm.spriteInfo) {
+        canvasViewRef?.config = vm.canvasConfig
+        canvasViewRef?.requestSyncAndRender()
+    }
+
+    Surface(
+        color = StudioColors.Bg,
+        contentColor = StudioColors.TextPrimary,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Top Compact Bar
+            TopStudioBar(
+                vm = vm,
+                onFitCanvas = { canvasViewRef?.fitCanvas() },
+                onOpenMcp = { showMcpSheet = true },
+                showMenu = showMoreMenu,
+                onToggleMenu = { showMoreMenu = it },
+                onNewSprite = { showMoreMenu = false; showNewDialog = true },
+                onOpenAseprite = { showMoreMenu = false; onOpenAseprite() },
+                onSaveAseprite = { showMoreMenu = false; onSaveAseprite() },
+                onExportPng = { showMoreMenu = false; onExportPng() },
+                onExportWebp = { showMoreMenu = false; onExportWebp() },
+                onExportSpriteSheet = { showMoreMenu = false; onExportSpriteSheet() },
+                onPickSyncFolder = { showMoreMenu = false; onPickSyncFolder() }
+            )
+
+            // 2. Quick Modifier Strip (Pixel-Perfect, Sym H/V, Tiled, Brush Size)
+            ModifierStrip(vm = vm)
+
+            // 3. Center Full-Bleed OpenGL ES Canvas
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                AndroidView(
+                    factory = { ctx ->
+                        PixelCanvasView(
+                            context = ctx,
+                            onPickColor = { picked -> vm.selectColor(picked) },
+                            onUndoGesture = { vm.undo() },
+                            onRedoGesture = { vm.redo() },
+                            onHoverPixelChanged = { x, y -> vm.updateHover(x, y) }
+                        ).also {
+                            it.config = vm.canvasConfig
+                            canvasViewRef = it
+                        }
+                    },
+                    update = { view ->
+                        view.config = vm.canvasConfig
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // Top-left coordinate & mode pill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(StudioColors.Panel.copy(alpha = 0.85f))
+                        .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        "${vm.spriteInfo.width}×${vm.spriteInfo.height}  (${vm.hoverX},${vm.hoverY})",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = StudioColors.TextPrimary
+                    )
+                }
+
+                // Floating Virtual Cursor Thumb Pad (bottom-right)
+                if (vm.canvasConfig.virtualCursor) {
+                    VirtualCursorPad(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(12.dp),
+                        onNudge = { dx, dy -> canvasViewRef?.nudgeCursor(dx, dy) },
+                        onDrawDown = { canvasViewRef?.onVirtualActionDown(null) },
+                        onDrawUp = { canvasViewRef?.onVirtualActionUp(null) },
+                        onEraseDown = { canvasViewRef?.onVirtualActionDown(CanvasTool.ERASER) },
+                        onEraseUp = { canvasViewRef?.onVirtualActionUp(CanvasTool.ERASER) },
+                        onPickTap = {
+                            canvasViewRef?.onVirtualActionDown(CanvasTool.EYEDROPPER)
+                            canvasViewRef?.onVirtualActionUp(CanvasTool.EYEDROPPER)
+                        }
+                    )
+                }
+            }
+
+            // 4. Bottom Dock: Palette + Tool Strip + Timeline/Layers button
+            BottomStudioDock(
+                vm = vm,
+                onOpenTimeline = { showTimelineSheet = true }
+            )
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp)
+        )
+        }
+    }
+
+    if (showTimelineSheet) {
+        TimelineLayersSheet(vm = vm, onDismiss = { showTimelineSheet = false })
+    }
+
+    if (showMcpSheet) {
+        McpBridgeSheet(
+            vm = vm,
+            onRequestStartBridge = onStartMcp,
+            onStopBridge = onStopMcp,
+            onDismiss = { showMcpSheet = false }
+        )
+    }
+
+    if (showNewDialog) {
+        NewSpriteDialog(
+            onCreate = { w, h, indexed ->
+                showNewDialog = false
+                vm.newSprite(w, h, indexed)
+                canvasViewRef?.fitCanvas()
+            },
+            onDismiss = { showNewDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun TopStudioBar(
+    vm: StudioViewModel,
+    onFitCanvas: () -> Unit,
+    onOpenMcp: () -> Unit,
+    showMenu: Boolean,
+    onToggleMenu: (Boolean) -> Unit,
+    onNewSprite: () -> Unit,
+    onOpenAseprite: () -> Unit,
+    onSaveAseprite: () -> Unit,
+    onExportPng: () -> Unit,
+    onExportWebp: () -> Unit,
+    onExportSpriteSheet: () -> Unit,
+    onPickSyncFolder: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioColors.Panel)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+    ) {
+        Text(
+            "PixelForge",
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            color = StudioColors.TextPrimary,
+            modifier = Modifier.padding(start = 6.dp)
+        )
+
+        Spacer(Modifier.weight(1f))
+
+        IconButton(onClick = { vm.undo() }, enabled = vm.canUndo, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.AutoMirrored.Filled.Undo,
+                contentDescription = "Undo",
+                tint = if (vm.canUndo) StudioColors.TextPrimary else StudioColors.TextMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(onClick = { vm.redo() }, enabled = vm.canRedo, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.AutoMirrored.Filled.Redo,
+                contentDescription = "Redo",
+                tint = if (vm.canRedo) StudioColors.TextPrimary else StudioColors.TextMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        IconButton(onClick = onFitCanvas, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.Default.FitScreen,
+                contentDescription = "Fit Canvas",
+                tint = StudioColors.TextPrimary,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+
+        // Virtual Cursor / Direct Touch toggle
+        IconButton(onClick = { vm.toggleVirtualCursor() }, modifier = Modifier.size(36.dp)) {
+            Icon(
+                imageVector = if (vm.canvasConfig.virtualCursor) Icons.Default.CenterFocusStrong else Icons.Default.TouchApp,
+                contentDescription = "Toggle Virtual Cursor",
+                tint = if (vm.canvasConfig.virtualCursor) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+
+        // MCP Status Pill
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    if (vm.mcpState.running) StudioColors.AccentMcp.copy(alpha = 0.2f)
+                    else StudioColors.PanelElevated
+                )
+                .border(
+                    1.dp,
+                    if (vm.mcpState.running) StudioColors.AccentMcp else StudioColors.Border,
+                    RoundedCornerShape(14.dp)
+                )
+                .clickable { onOpenMcp() }
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (vm.mcpState.running) StudioColors.StatusOk else StudioColors.TextMuted)
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                "MCP",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (vm.mcpState.running) StudioColors.AccentMcp else StudioColors.TextMuted
+            )
+        }
+
+        Box {
+            IconButton(onClick = { onToggleMenu(true) }, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = StudioColors.TextPrimary)
+            }
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = { onToggleMenu(false) },
+                modifier = Modifier.background(StudioColors.PanelElevated)
+            ) {
+                DropdownMenuItem(text = { Text("New Sprite", color = StudioColors.TextPrimary) }, onClick = onNewSprite)
+                DropdownMenuItem(text = { Text("Open .aseprite", color = StudioColors.TextPrimary) }, onClick = onOpenAseprite)
+                DropdownMenuItem(text = { Text("Save .aseprite", color = StudioColors.TextPrimary) }, onClick = onSaveAseprite)
+                DropdownMenuItem(text = { Text("Export PNG", color = StudioColors.TextPrimary) }, onClick = onExportPng)
+                DropdownMenuItem(text = { Text("Export WebP", color = StudioColors.TextPrimary) }, onClick = onExportWebp)
+                DropdownMenuItem(text = { Text("Export Sprite Sheet + JSON", color = StudioColors.TextPrimary) }, onClick = onExportSpriteSheet)
+                DropdownMenuItem(
+                    text = { Text("Apply 1px Outline", color = StudioColors.TextPrimary) },
+                    onClick = { onToggleMenu(false); vm.applyOutline(false) }
+                )
+                DropdownMenuItem(
+                    text = { Text("RotSprite Rotate 45°", color = StudioColors.TextPrimary) },
+                    onClick = { onToggleMenu(false); vm.rotSprite45() }
+                )
+                DropdownMenuItem(text = { Text("Set Shared Sync Folder", color = StudioColors.TextPrimary) }, onClick = onPickSyncFolder)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModifierStrip(vm: StudioViewModel) {
+    val cfg = vm.canvasConfig
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioColors.Bg)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        QuickTogglePill("PP", cfg.pixelPerfect) { vm.togglePixelPerfect() }
+        QuickTogglePill("SymH", cfg.symmetryH) { vm.toggleSymmetryH() }
+        QuickTogglePill("SymV", cfg.symmetryV) { vm.toggleSymmetryV() }
+        QuickTogglePill("Tile", cfg.tiled) { vm.toggleTiled() }
+        QuickTogglePill("Grid", cfg.showGrid) { vm.toggleGrid() }
+        QuickTogglePill("${cfg.brushSize}px", cfg.brushSize > 1) {
+            val next = when (cfg.brushSize) {
+                1 -> 2
+                2 -> 3
+                3 -> 5
+                else -> 1
+            }
+            vm.setBrushSize(next)
+        }
+    }
+}
+
+@Composable
+private fun QuickTogglePill(label: String, active: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) StudioColors.AccentMcp.copy(alpha = 0.22f) else StudioColors.Panel)
+            .border(
+                1.dp,
+                if (active) StudioColors.AccentMcp else StudioColors.Border,
+                RoundedCornerShape(6.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(
+            label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) StudioColors.AccentMcp else StudioColors.TextMuted
+        )
+    }
+}
+
+@Composable
+private fun VirtualCursorPad(
+    modifier: Modifier = Modifier,
+    onNudge: (Int, Int) -> Unit,
+    onDrawDown: () -> Unit,
+    onDrawUp: () -> Unit,
+    onEraseDown: () -> Unit,
+    onEraseUp: () -> Unit,
+    onPickTap: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+    ) {
+        // Precision 1px D-pad
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(StudioColors.Panel.copy(alpha = 0.85f))
+                .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                .padding(2.dp)
+        ) {
+            NudgeBtn(Icons.Default.KeyboardArrowUp) { onNudge(0, -1) }
+            Row {
+                NudgeBtn(Icons.AutoMirrored.Filled.KeyboardArrowLeft) { onNudge(-1, 0) }
+                Spacer(Modifier.width(24.dp))
+                NudgeBtn(Icons.AutoMirrored.Filled.KeyboardArrowRight) { onNudge(1, 0) }
+            }
+            NudgeBtn(Icons.Default.KeyboardArrowDown) { onNudge(0, 1) }
+        }
+
+        // Thumb Draw / Erase / Pick action buttons
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StudioColors.PanelElevated.copy(alpha = 0.92f),
+                modifier = Modifier
+                    .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                    .clickable { onPickTap() }
+            ) {
+                Text(
+                    "PICK",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioColors.TextPrimary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StudioColors.PanelElevated.copy(alpha = 0.92f),
+                modifier = Modifier
+                    .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onPress = {
+                                onEraseDown()
+                                tryAwaitRelease()
+                                onEraseUp()
+                            }
+                        )
+                    }
+            ) {
+                Text(
+                    "ERASE",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = StudioColors.AccentPrimary,
+                modifier = Modifier.pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = {
+                            onDrawDown()
+                            tryAwaitRelease()
+                            onDrawUp()
+                        }
+                    )
+                }
+            ) {
+                Text(
+                    "DRAW",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NudgeBtn(icon: ImageVector, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(26.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .clickable { onClick() }
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = StudioColors.TextPrimary)
+    }
+}
+
+@Composable
+private fun BottomStudioDock(
+    vm: StudioViewModel,
+    onOpenTimeline: () -> Unit
+) {
+    val paletteColors = remember(vm.spriteInfo.paletteHex) {
+        vm.spriteInfo.paletteHex.map { parseHexToArgbInt(it) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(StudioColors.Panel)
+            .border(1.dp, StudioColors.Border)
+    ) {
+        // Palette strip
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(vm.canvasConfig.colorArgb))
+                    .border(2.dp, Color.White, RoundedCornerShape(6.dp))
+            )
+            Spacer(Modifier.width(8.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(paletteColors) { argb ->
+                    val selected = argb == vm.canvasConfig.colorArgb
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(argb))
+                            .border(
+                                if (selected) 2.dp else 1.dp,
+                                if (selected) Color.White else StudioColors.Border,
+                                RoundedCornerShape(5.dp)
+                            )
+                            .clickable { vm.selectColor(argb) }
+                    )
+                }
+            }
+        }
+
+        // Tools + Timeline pill
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 6.dp, end = 8.dp, bottom = 6.dp)
+        ) {
+            val tools = remember {
+                listOf(
+                    ToolSpec(CanvasTool.PENCIL, "Draw", Icons.Default.Brush),
+                    ToolSpec(CanvasTool.ERASER, "Erase", Icons.Default.AutoFixHigh),
+                    ToolSpec(CanvasTool.EYEDROPPER, "Pick", Icons.Default.Colorize),
+                    ToolSpec(CanvasTool.BUCKET, "Fill", Icons.Default.FormatColorFill),
+                    ToolSpec(CanvasTool.LINE, "Line", Icons.AutoMirrored.Filled.ShowChart),
+                    ToolSpec(CanvasTool.RECT, "Rect", Icons.Default.CropSquare),
+                    ToolSpec(CanvasTool.ELLIPSE, "Oval", Icons.Default.Circle),
+                    ToolSpec(CanvasTool.SHADING, "Shade", Icons.Default.Gradient),
+                    ToolSpec(CanvasTool.DITHER, "Dither", Icons.Default.GridOn)
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                tools.forEach { spec ->
+                    val active = vm.canvasConfig.tool == spec.tool
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) StudioColors.AccentPrimary.copy(alpha = 0.2f) else StudioColors.PanelElevated)
+                            .border(
+                                1.dp,
+                                if (active) StudioColors.AccentPrimary else StudioColors.Border,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable { vm.selectTool(spec.tool) }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            spec.icon,
+                            contentDescription = spec.label,
+                            tint = if (active) StudioColors.AccentPrimary else StudioColors.TextPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            spec.label,
+                            fontSize = 10.sp,
+                            color = if (active) StudioColors.AccentPrimary else StudioColors.TextMuted
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.width(6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(StudioColors.PanelElevated)
+                    .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
+                    .clickable { onOpenTimeline() }
+                    .padding(horizontal = 10.dp, vertical = 9.dp)
+            ) {
+                Icon(
+                    Icons.Default.Layers,
+                    contentDescription = "Timeline & Layers",
+                    tint = StudioColors.TextPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "L${vm.spriteInfo.activeLayer + 1}·F${vm.spriteInfo.activeFrame + 1}/${vm.spriteInfo.frameCount}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StudioColors.TextPrimary
+                )
+            }
+        }
+    }
+}
+
+private data class ToolSpec(
+    val tool: CanvasTool,
+    val label: String,
+    val icon: ImageVector
+)
+
+@Composable
+private fun NewSpriteDialog(
+    onCreate: (Int, Int, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var wText by remember { mutableStateOf("32") }
+    var hText by remember { mutableStateOf("32") }
+    var indexed by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.Panel,
+        title = { Text("New Sprite") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(16, 32, 64, 128).forEach { preset ->
+                        OutlinedButton(onClick = {
+                            wText = preset.toString()
+                            hText = preset.toString()
+                        }) {
+                            Text("${preset}", fontSize = 11.sp)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = wText,
+                        onValueChange = { wText = it.filter(Char::isDigit) },
+                        label = { Text("Width") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = hText,
+                        onValueChange = { hText = it.filter(Char::isDigit) },
+                        label = { Text("Height") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    QuickTogglePill(
+                        label = if (indexed) "Mode: Indexed" else "Mode: RGBA",
+                        active = indexed,
+                        onClick = { indexed = !indexed }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val w = wText.toIntOrNull()?.coerceIn(1, 2048) ?: 32
+                val h = hText.toIntOrNull()?.coerceIn(1, 2048) ?: 32
+                onCreate(w, h, indexed)
+            }) {
+                Text("Create")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

@@ -1,0 +1,695 @@
+package com.pixelforge.studio.canvas
+
+import android.content.Context
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.view.MotionEvent
+import com.pixelforge.studio.engine.NativeEngine
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.IntBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+enum class CanvasTool {
+    PENCIL,
+    ERASER,
+    EYEDROPPER,
+    BUCKET,
+    LINE,
+    RECT,
+    ELLIPSE,
+    SHADING,
+    DITHER
+}
+
+data class CanvasConfig(
+    val tool: CanvasTool = CanvasTool.PENCIL,
+    val colorArgb: Int = 0xFFFF6B4A.toInt(),
+    val brushSize: Int = 1,
+    val pixelPerfect: Boolean = true,
+    val symmetryH: Boolean = false,
+    val symmetryV: Boolean = false,
+    val tiled: Boolean = false,
+    val virtualCursor: Boolean = true,
+    val onionSkin: Boolean = false,
+    val showGrid: Boolean = true
+)
+
+/**
+ * OpenGL ES 2.0 SurfaceView rendering a crisp GL_NEAREST pixel canvas with
+ * transparency checkerboard, pixel grid, symmetry guides, virtual crosshair,
+ * pinch/pan, 2-finger Undo, and 3-finger Redo.
+ */
+class PixelCanvasView(
+    context: Context,
+    private val onPickColor: (Int) -> Unit,
+    private val onUndoGesture: () -> Unit,
+    private val onRedoGesture: () -> Unit,
+    private val onHoverPixelChanged: (Int, Int) -> Unit
+) : GLSurfaceView(context) {
+
+    @Volatile
+    var config: CanvasConfig = CanvasConfig()
+        set(value) {
+            field = value
+            requestSyncAndRender()
+        }
+
+    @Volatile
+    private var syncedRevision: Long = -1L
+
+    @Volatile
+    private var spriteW: Int = 32
+
+    @Volatile
+    private var spriteH: Int = 32
+
+    // Camera state (sprite space -> view space)
+    @Volatile
+    private var camCenterX: Float = 16f
+
+    @Volatile
+    private var camCenterY: Float = 16f
+
+    @Volatile
+    private var pixelsPerSpritePx: Float = 16f
+
+    // Virtual cursor position in sprite pixel coordinates
+    @Volatile
+    var cursorX: Int = 16
+        private set
+
+    @Volatile
+    var cursorY: Int = 16
+        private set
+
+    // Shape preview endpoints
+    @Volatile
+    private var shapeStartX: Int? = null
+
+    @Volatile
+    private var shapeStartY: Int? = null
+
+    @Volatile
+    private var shapeEndX: Int? = null
+
+    @Volatile
+    private var shapeEndY: Int? = null
+
+    // Touch tracking
+    private var activePointers = 0
+    private var maxPointersInGesture = 0
+    private var gestureDownTime = 0L
+    private var gestureMoved = false
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var lastPinchDist = 0f
+    private var lastPinchMidX = 0f
+    private var lastPinchMidY = 0f
+    private var isStrokeActive = false
+    private var virtualCursorPressing = false
+
+    private val renderer = CanvasRenderer()
+
+    init {
+        setEGLContextClientVersion(2)
+        setRenderer(renderer)
+        renderMode = RENDERMODE_WHEN_DIRTY
+        fitCanvas()
+    }
+
+    fun fitCanvas() {
+        val info = NativeEngine.getSpriteInfo()
+        spriteW = info.width
+        spriteH = info.height
+        camCenterX = spriteW * 0.5f
+        camCenterY = spriteH * 0.5f
+        cursorX = spriteW / 2
+        cursorY = spriteH / 2
+        if (width > 0 && height > 0) {
+            val margin = 0.84f
+            pixelsPerSpritePx = minOf(width * margin / spriteW, height * margin / spriteH)
+                .coerceIn(2f, 96f)
+        }
+        requestRender()
+    }
+
+    fun requestSyncAndRender() {
+        requestRender()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (oldw == 0 && oldh == 0 && w > 0 && h > 0) {
+            val margin = 0.84f
+            pixelsPerSpritePx = minOf(w * margin / spriteW, h * margin / spriteH)
+                .coerceIn(2f, 96f)
+        }
+        requestRender()
+    }
+
+    private fun screenToSprite(sx: Float, sy: Float): Pair<Int, Int> {
+        val px = camCenterX + (sx - width * 0.5f) / pixelsPerSpritePx
+        val py = camCenterY + (sy - height * 0.5f) / pixelsPerSpritePx
+        return Pair(kotlin.math.floor(px).toInt(), kotlin.math.floor(py).toInt())
+    }
+
+    // Called from Compose Virtual Cursor Thumb Action Pad
+    fun onVirtualActionDown(overrideTool: CanvasTool? = null) {
+        val effective = overrideTool ?: config.tool
+        virtualCursorPressing = true
+        beginToolAt(cursorX, cursorY, effective)
+    }
+
+    fun onVirtualActionUp(overrideTool: CanvasTool? = null) {
+        val effective = overrideTool ?: config.tool
+        virtualCursorPressing = false
+        endToolAt(cursorX, cursorY, effective)
+    }
+
+    fun nudgeCursor(dx: Int, dy: Int) {
+        cursorX = (cursorX + dx).coerceIn(0, spriteW - 1)
+        cursorY = (cursorY + dy).coerceIn(0, spriteH - 1)
+        onHoverPixelChanged(cursorX, cursorY)
+        if (virtualCursorPressing) {
+            moveToolAt(cursorX, cursorY, config.tool)
+        }
+        requestRender()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                activePointers = 1
+                maxPointersInGesture = 1
+                gestureDownTime = event.eventTime
+                gestureMoved = false
+                lastTouchX = event.x
+                lastTouchY = event.y
+
+                if (!config.virtualCursor) {
+                    val (px, py) = screenToSprite(event.x, event.y)
+                    cursorX = px.coerceIn(0, spriteW - 1)
+                    cursorY = py.coerceIn(0, spriteH - 1)
+                    onHoverPixelChanged(cursorX, cursorY)
+                    beginToolAt(px, py, config.tool)
+                }
+                requestRender()
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                activePointers = event.pointerCount
+                maxPointersInGesture = maxOf(maxPointersInGesture, activePointers)
+                if (isStrokeActive) {
+                    NativeEngine.endStroke()
+                    isStrokeActive = false
+                }
+                shapeStartX = null
+                shapeStartY = null
+                if (event.pointerCount >= 2) {
+                    val dx = event.getX(1) - event.getX(0)
+                    val dy = event.getY(1) - event.getY(0)
+                    lastPinchDist = hypot(dx, dy).coerceAtLeast(1f)
+                    lastPinchMidX = (event.getX(0) + event.getX(1)) * 0.5f
+                    lastPinchMidY = (event.getY(0) + event.getY(1)) * 0.5f
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount >= 2) {
+                    val midX = (event.getX(0) + event.getX(1)) * 0.5f
+                    val midY = (event.getY(0) + event.getY(1)) * 0.5f
+                    val dist = hypot(
+                        event.getX(1) - event.getX(0),
+                        event.getY(1) - event.getY(0)
+                    ).coerceAtLeast(1f)
+
+                    val dPanX = midX - lastPinchMidX
+                    val dPanY = midY - lastPinchMidY
+                    val scaleFactor = dist / lastPinchDist
+                    if (hypot(dPanX, dPanY) > 6f || kotlin.math.abs(scaleFactor - 1f) > 0.03f) {
+                        gestureMoved = true
+                    }
+
+                    camCenterX -= dPanX / pixelsPerSpritePx
+                    camCenterY -= dPanY / pixelsPerSpritePx
+                    pixelsPerSpritePx = (pixelsPerSpritePx * scaleFactor).coerceIn(2f, 128f)
+
+                    lastPinchDist = dist
+                    lastPinchMidX = midX
+                    lastPinchMidY = midY
+                    requestRender()
+                } else if (event.pointerCount == 1 && maxPointersInGesture == 1) {
+                    val dx = event.x - lastTouchX
+                    val dy = event.y - lastTouchY
+                    if (hypot(dx, dy) > 4f) gestureMoved = true
+
+                    if (config.virtualCursor) {
+                        // Track relative drag scaled by pixel zoom so finger never occludes cursor
+                        val stepPx = maxOf(pixelsPerSpritePx * 0.7f, 10f)
+                        val moveX = (dx / stepPx)
+                        val moveY = (dy / stepPx)
+                        if (kotlin.math.abs(moveX) >= 1f || kotlin.math.abs(moveY) >= 1f) {
+                            val stepX = moveX.toInt()
+                            val stepY = moveY.toInt()
+                            cursorX = (cursorX + stepX).coerceIn(0, spriteW - 1)
+                            cursorY = (cursorY + stepY).coerceIn(0, spriteH - 1)
+                            lastTouchX += stepX * stepPx
+                            lastTouchY += stepY * stepPx
+                            onHoverPixelChanged(cursorX, cursorY)
+                            if (virtualCursorPressing) {
+                                moveToolAt(cursorX, cursorY, config.tool)
+                            }
+                            requestRender()
+                        }
+                    } else {
+                        val (px, py) = screenToSprite(event.x, event.y)
+                        cursorX = px.coerceIn(0, spriteW - 1)
+                        cursorY = py.coerceIn(0, spriteH - 1)
+                        onHoverPixelChanged(cursorX, cursorY)
+                        moveToolAt(px, py, config.tool)
+                        lastTouchX = event.x
+                        lastTouchY = event.y
+                        requestRender()
+                    }
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                activePointers = event.pointerCount - 1
+                if (activePointers == 1) {
+                    val remainIdx = if (event.actionIndex == 0) 1 else 0
+                    lastTouchX = event.getX(remainIdx)
+                    lastTouchY = event.getY(remainIdx)
+                }
+                return true
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val elapsed = event.eventTime - gestureDownTime
+                if (!gestureMoved && elapsed < 260L) {
+                    if (maxPointersInGesture == 2) {
+                        onUndoGesture()
+                    } else if (maxPointersInGesture >= 3) {
+                        onRedoGesture()
+                    }
+                }
+
+                if (!config.virtualCursor && maxPointersInGesture == 1) {
+                    val (px, py) = screenToSprite(event.x, event.y)
+                    endToolAt(px, py, config.tool)
+                }
+                activePointers = 0
+                maxPointersInGesture = 0
+                requestRender()
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    private fun beginToolAt(px: Int, py: Int, tool: CanvasTool) {
+        val c = config
+        val opts = com.pixelforge.studio.engine.DrawOptions(
+            brushSize = c.brushSize,
+            pixelPerfect = c.pixelPerfect,
+            symmetryH = c.symmetryH,
+            symmetryV = c.symmetryV,
+            tiled = c.tiled
+        )
+        when (tool) {
+            CanvasTool.PENCIL -> {
+                NativeEngine.beginStroke(px, py, com.pixelforge.studio.engine.StrokeToolMode.PENCIL, c.colorArgb, opts)
+                isStrokeActive = true
+            }
+            CanvasTool.ERASER -> {
+                NativeEngine.beginStroke(px, py, com.pixelforge.studio.engine.StrokeToolMode.ERASER, 0, opts)
+                isStrokeActive = true
+            }
+            CanvasTool.SHADING -> {
+                NativeEngine.beginStroke(px, py, com.pixelforge.studio.engine.StrokeToolMode.SHADING, c.colorArgb, opts)
+                isStrokeActive = true
+            }
+            CanvasTool.DITHER -> {
+                NativeEngine.beginStroke(px, py, com.pixelforge.studio.engine.StrokeToolMode.DITHER, c.colorArgb, opts)
+                isStrokeActive = true
+            }
+            CanvasTool.EYEDROPPER -> {
+                val picked = NativeEngine.getPixelArgb(px, py)
+                if ((picked ushr 24) > 0) {
+                    onPickColor(picked)
+                }
+            }
+            CanvasTool.BUCKET -> {
+                NativeEngine.floodFill(px, py, c.colorArgb, contiguous = true, tiled = c.tiled)
+            }
+            CanvasTool.LINE, CanvasTool.RECT, CanvasTool.ELLIPSE -> {
+                shapeStartX = px
+                shapeStartY = py
+                shapeEndX = px
+                shapeEndY = py
+            }
+        }
+        requestRender()
+    }
+
+    private fun moveToolAt(px: Int, py: Int, tool: CanvasTool) {
+        when (tool) {
+            CanvasTool.PENCIL, CanvasTool.ERASER, CanvasTool.SHADING, CanvasTool.DITHER -> {
+                if (isStrokeActive) NativeEngine.moveStroke(px, py)
+            }
+            CanvasTool.EYEDROPPER -> {
+                val picked = NativeEngine.getPixelArgb(px, py)
+                if ((picked ushr 24) > 0) onPickColor(picked)
+            }
+            CanvasTool.LINE, CanvasTool.RECT, CanvasTool.ELLIPSE -> {
+                shapeEndX = px
+                shapeEndY = py
+            }
+            CanvasTool.BUCKET -> Unit
+        }
+        requestRender()
+    }
+
+    private fun endToolAt(px: Int, py: Int, tool: CanvasTool) {
+        val c = config
+        val opts = com.pixelforge.studio.engine.DrawOptions(
+            brushSize = c.brushSize,
+            pixelPerfect = c.pixelPerfect,
+            symmetryH = c.symmetryH,
+            symmetryV = c.symmetryV,
+            tiled = c.tiled
+        )
+        when (tool) {
+            CanvasTool.PENCIL, CanvasTool.ERASER, CanvasTool.SHADING, CanvasTool.DITHER -> {
+                if (isStrokeActive) {
+                    NativeEngine.endStroke()
+                    isStrokeActive = false
+                }
+            }
+            CanvasTool.LINE -> {
+                val sx = shapeStartX
+                val sy = shapeStartY
+                if (sx != null && sy != null) {
+                    NativeEngine.drawLine(sx, sy, px, py, c.colorArgb, false, opts)
+                }
+                shapeStartX = null
+                shapeStartY = null
+            }
+            CanvasTool.RECT -> {
+                val sx = shapeStartX
+                val sy = shapeStartY
+                if (sx != null && sy != null) {
+                    NativeEngine.drawRect(sx, sy, px, py, c.colorArgb, false, false, opts)
+                }
+                shapeStartX = null
+                shapeStartY = null
+            }
+            CanvasTool.ELLIPSE -> {
+                val sx = shapeStartX
+                val sy = shapeStartY
+                if (sx != null && sy != null) {
+                    NativeEngine.drawEllipse(sx, sy, px, py, c.colorArgb, false, false, opts)
+                }
+                shapeStartX = null
+                shapeStartY = null
+            }
+            else -> Unit
+        }
+        requestRender()
+    }
+
+    private inner class CanvasRenderer : Renderer {
+        private var quadProgram = 0
+        private var colorProgram = 0
+        private var textureId = 0
+        private var texW = 0
+        private var texH = 0
+        private var lastOnion = false
+        private var viewW = 1
+        private var viewH = 1
+
+        private val quadVerts: FloatBuffer = ByteBuffer.allocateDirect(16 * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+
+        private val lineVerts: FloatBuffer = ByteBuffer.allocateDirect(64 * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+
+        private var pixelIntBuffer: IntBuffer = IntBuffer.allocate(32 * 32)
+
+        override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+            GLES20.glClearColor(0.055f, 0.063f, 0.078f, 1f) // #0E1014
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+
+            quadProgram = buildProgram(TEX_VS, TEX_FS)
+            colorProgram = buildProgram(LINE_VS, LINE_FS)
+
+            val tex = IntArray(1)
+            GLES20.glGenTextures(1, tex, 0)
+            textureId = tex[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            syncedRevision = -1L
+        }
+
+        override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+            viewW = width.coerceAtLeast(1)
+            viewH = height.coerceAtLeast(1)
+            GLES20.glViewport(0, 0, viewW, viewH)
+        }
+
+        override fun onDrawFrame(gl: GL10?) {
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+            val curRev = NativeEngine.revision.value
+            val onion = config.onionSkin
+            if (curRev != syncedRevision || onion != lastOnion) {
+                val info = NativeEngine.getSpriteInfo()
+                spriteW = info.width
+                spriteH = info.height
+                val pixels = NativeEngine.getCompositeRgba(info.activeFrame, onion)
+                if (pixelIntBuffer.capacity() < pixels.size) {
+                    pixelIntBuffer = ByteBuffer.allocateDirect(pixels.size * 4)
+                        .order(ByteOrder.nativeOrder())
+                        .asIntBuffer()
+                }
+                pixelIntBuffer.clear()
+                pixelIntBuffer.put(pixels)
+                pixelIntBuffer.flip()
+
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+                if (texW != spriteW || texH != spriteH) {
+                    texW = spriteW
+                    texH = spriteH
+                    GLES20.glTexImage2D(
+                        GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
+                        texW, texH, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixelIntBuffer
+                    )
+                } else {
+                    GLES20.glTexSubImage2D(
+                        GLES20.GL_TEXTURE_2D, 0, 0, 0,
+                        texW, texH, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixelIntBuffer
+                    )
+                }
+                syncedRevision = curRev
+                lastOnion = onion
+            }
+
+            // Map sprite [0..spriteW, 0..spriteH] to NDC [-1..1]
+            fun toNdcX(sx: Float): Float = ((sx - camCenterX) * pixelsPerSpritePx) / (viewW * 0.5f)
+            fun toNdcY(sy: Float): Float = -((sy - camCenterY) * pixelsPerSpritePx) / (viewH * 0.5f)
+
+            val x0 = toNdcX(0f)
+            val y0 = toNdcY(0f)
+            val x1 = toNdcX(spriteW.toFloat())
+            val y1 = toNdcY(spriteH.toFloat())
+
+            // Draw sprite quad with procedural checkerboard shader
+            quadVerts.clear()
+            quadVerts.put(
+                floatArrayOf(
+                    x0, y0, 0f, 0f,
+                    x1, y0, 1f, 0f,
+                    x0, y1, 0f, 1f,
+                    x1, y1, 1f, 1f
+                )
+            )
+            quadVerts.flip()
+
+            GLES20.glUseProgram(quadProgram)
+            val posLoc = GLES20.glGetAttribLocation(quadProgram, "aPos")
+            val uvLoc = GLES20.glGetAttribLocation(quadProgram, "aUv")
+            quadVerts.position(0)
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 16, quadVerts)
+            GLES20.glEnableVertexAttribArray(posLoc)
+            quadVerts.position(2)
+            GLES20.glVertexAttribPointer(uvLoc, 2, GLES20.GL_FLOAT, false, 16, quadVerts)
+            GLES20.glEnableVertexAttribArray(uvLoc)
+
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            GLES20.glUniform1i(GLES20.glGetUniformLocation(quadProgram, "uTex"), 0)
+            GLES20.glUniform2f(
+                GLES20.glGetUniformLocation(quadProgram, "uSize"),
+                spriteW.toFloat(),
+                spriteH.toFloat()
+            )
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+
+            // Canvas border
+            drawRectOutline(x0, y0, x1, y1, 0.25f, 0.29f, 0.36f, 1f)
+
+            // Pixel grid when zoomed >= 8x
+            if (config.showGrid && pixelsPerSpritePx >= 8f && spriteW <= 128 && spriteH <= 128) {
+                for (gx in 1 until spriteW) {
+                    val nx = toNdcX(gx.toFloat())
+                    drawLine(nx, y0, nx, y1, 1f, 1f, 1f, 0.08f)
+                }
+                for (gy in 1 until spriteH) {
+                    val ny = toNdcY(gy.toFloat())
+                    drawLine(x0, ny, x1, ny, 1f, 1f, 1f, 0.08f)
+                }
+            }
+
+            // Symmetry axes
+            if (config.symmetryH) {
+                val mx = toNdcX(spriteW * 0.5f)
+                drawLine(mx, y0, mx, y1, 0.22f, 0.74f, 0.97f, 0.75f)
+            }
+            if (config.symmetryV) {
+                val my = toNdcY(spriteH * 0.5f)
+                drawLine(x0, my, x1, my, 0.22f, 0.74f, 0.97f, 0.75f)
+            }
+
+            // Virtual cursor / active pixel crosshair
+            if (config.virtualCursor) {
+                val cx0 = toNdcX(cursorX.toFloat())
+                val cy0 = toNdcY(cursorY.toFloat())
+                val cx1 = toNdcX((cursorX + 1).toFloat())
+                val cy1 = toNdcY((cursorY + 1).toFloat())
+                drawRectOutline(cx0, cy0, cx1, cy1, 1f, 0.42f, 0.29f, 0.95f)
+            }
+
+            // Shape tool bounding preview
+            val sx = shapeStartX
+            val sy = shapeStartY
+            val ex = shapeEndX
+            val ey = shapeEndY
+            if (sx != null && sy != null && ex != null && ey != null) {
+                if (config.tool == CanvasTool.LINE) {
+                    drawLine(
+                        toNdcX(sx + 0.5f), toNdcY(sy + 0.5f),
+                        toNdcX(ex + 0.5f), toNdcY(ey + 0.5f),
+                        0.22f, 0.74f, 0.97f, 0.9f
+                    )
+                } else {
+                    val minX = minOf(sx, ex).toFloat()
+                    val maxX = (maxOf(sx, ex) + 1).toFloat()
+                    val minY = minOf(sy, ey).toFloat()
+                    val maxY = (maxOf(sy, ey) + 1).toFloat()
+                    drawRectOutline(
+                        toNdcX(minX), toNdcY(minY),
+                        toNdcX(maxX), toNdcY(maxY),
+                        0.22f, 0.74f, 0.97f, 0.9f
+                    )
+                }
+            }
+        }
+
+        private fun drawLine(x0: Float, y0: Float, x1: Float, y1: Float, r: Float, g: Float, b: Float, a: Float) {
+            lineVerts.clear()
+            lineVerts.put(floatArrayOf(x0, y0, x1, y1))
+            lineVerts.flip()
+            GLES20.glUseProgram(colorProgram)
+            val posLoc = GLES20.glGetAttribLocation(colorProgram, "aPos")
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 8, lineVerts)
+            GLES20.glEnableVertexAttribArray(posLoc)
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(colorProgram, "uColor"), r, g, b, a)
+            GLES20.glDrawArrays(GLES20.GL_LINES, 0, 2)
+        }
+
+        private fun drawRectOutline(x0: Float, y0: Float, x1: Float, y1: Float, r: Float, g: Float, b: Float, a: Float) {
+            lineVerts.clear()
+            lineVerts.put(floatArrayOf(x0, y0, x1, y0, x1, y1, x0, y1))
+            lineVerts.flip()
+            GLES20.glUseProgram(colorProgram)
+            val posLoc = GLES20.glGetAttribLocation(colorProgram, "aPos")
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 8, lineVerts)
+            GLES20.glEnableVertexAttribArray(posLoc)
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(colorProgram, "uColor"), r, g, b, a)
+            GLES20.glDrawArrays(GLES20.GL_LINE_LOOP, 0, 4)
+        }
+
+        private fun buildProgram(vs: String, fs: String): Int {
+            val v = compileShader(GLES20.GL_VERTEX_SHADER, vs)
+            val f = compileShader(GLES20.GL_FRAGMENT_SHADER, fs)
+            val prog = GLES20.glCreateProgram()
+            GLES20.glAttachShader(prog, v)
+            GLES20.glAttachShader(prog, f)
+            GLES20.glLinkProgram(prog)
+            return prog
+        }
+
+        private fun compileShader(type: Int, src: String): Int {
+            val s = GLES20.glCreateShader(type)
+            GLES20.glShaderSource(s, src)
+            GLES20.glCompileShader(s)
+            return s
+        }
+    }
+
+    companion object {
+        private const val TEX_VS = """
+            attribute vec2 aPos;
+            attribute vec2 aUv;
+            varying vec2 vUv;
+            void main() {
+                vUv = aUv;
+                gl_Position = vec4(aPos, 0.0, 1.0);
+            }
+        """
+
+        private const val TEX_FS = """
+            precision mediump float;
+            varying vec2 vUv;
+            uniform sampler2D uTex;
+            uniform vec2 uSize;
+            void main() {
+                vec2 cell = floor(vUv * uSize);
+                float chk = mod(cell.x + cell.y, 2.0);
+                vec3 bg = mix(vec3(0.11, 0.13, 0.16), vec3(0.15, 0.17, 0.21), chk);
+                vec4 px = texture2D(uTex, vUv);
+                vec3 col = mix(bg, px.rgb, px.a);
+                gl_FragColor = vec4(col, 1.0);
+            }
+        """
+
+        private const val LINE_VS = """
+            attribute vec2 aPos;
+            void main() {
+                gl_Position = vec4(aPos, 0.0, 1.0);
+            }
+        """
+
+        private const val LINE_FS = """
+            precision mediump float;
+            uniform vec4 uColor;
+            void main() {
+                gl_FragColor = uColor;
+            }
+        """
+    }
+}

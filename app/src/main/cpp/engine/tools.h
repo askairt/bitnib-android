@@ -1,0 +1,130 @@
+#pragma once
+
+#include "document.h"
+#include <deque>
+#include <utility>
+#include <vector>
+
+namespace pf {
+
+enum class ToolMode : int {
+    PENCIL = 0,
+    ERASER = 1,
+    SHADING = 2,
+    DITHER = 3
+};
+
+struct DrawOptions {
+    int brushSize = 1;
+    bool pixelPerfect = true;
+    bool symmetryH = false;
+    bool symmetryV = false;
+    bool tiled = false;
+    bool shadingLighten = true;
+    int bayerSize = 4; // 2 or 4
+};
+
+class UndoManager {
+public:
+    static constexpr size_t kMaxStates = 64;
+
+    void clear();
+    void pushSnapshot(const SpriteDocument& doc);
+    bool undo(SpriteDocument& doc);
+    bool redo(SpriteDocument& doc);
+    bool canUndo() const { return !undoStack_.empty(); }
+    bool canRedo() const { return !redoStack_.empty(); }
+
+private:
+    struct Snapshot {
+        int width;
+        int height;
+        ColorMode colorMode;
+        uint8_t transparentIndex;
+        std::vector<uint32_t> palette;
+        std::vector<Layer> layers;
+        std::vector<Frame> frames;
+        std::vector<Tag> tags;
+        int activeLayer;
+        int activeFrame;
+    };
+
+    static Snapshot capture(const SpriteDocument& doc);
+    static void restore(const Snapshot& snap, SpriteDocument& doc);
+
+    std::deque<Snapshot> undoStack_;
+    std::deque<Snapshot> redoStack_;
+};
+
+struct StrokeSession {
+    bool active = false;
+    int frameIdx = 0;
+    int layerIdx = 0;
+    ToolMode mode = ToolMode::PENCIL;
+    uint32_t colorAbgr = 0xFFFFFFFFu;
+    DrawOptions opts;
+    bool hadCelBefore = false;
+    Cel backupCel;
+    std::vector<std::pair<int, int>> rawPoints;
+};
+
+// Interactive stroke API (supports live Pixel-Perfect L-corner filtering)
+void beginStroke(SpriteDocument& doc,
+                 UndoManager& undo,
+                 StrokeSession& session,
+                 int x,
+                 int y,
+                 ToolMode mode,
+                 uint32_t colorAbgr,
+                 const DrawOptions& opts);
+
+void moveStroke(SpriteDocument& doc, StrokeSession& session, int x, int y);
+void endStroke(SpriteDocument& doc, StrokeSession& session);
+
+// Atomic edit commands (each pushes undo snapshot)
+void drawPixelBatch(SpriteDocument& doc,
+                    UndoManager& undo,
+                    const std::vector<std::pair<int, int>>& points,
+                    const std::vector<uint32_t>& colorsAbgr,
+                    const DrawOptions& opts);
+
+void drawLineCmd(SpriteDocument& doc,
+                 UndoManager& undo,
+                 int x0, int y0, int x1, int y1,
+                 uint32_t colorAbgr,
+                 bool erase,
+                 const DrawOptions& opts);
+
+void drawRectCmd(SpriteDocument& doc,
+                 UndoManager& undo,
+                 int x0, int y0, int x1, int y1,
+                 uint32_t colorAbgr,
+                 bool filled,
+                 bool erase,
+                 const DrawOptions& opts);
+
+void drawEllipseCmd(SpriteDocument& doc,
+                    UndoManager& undo,
+                    int x0, int y0, int x1, int y1,
+                    uint32_t colorAbgr,
+                    bool filled,
+                    bool erase,
+                    const DrawOptions& opts);
+
+void floodFillCmd(SpriteDocument& doc,
+                  UndoManager& undo,
+                  int x, int y,
+                  uint32_t colorAbgr,
+                  bool contiguous,
+                  const DrawOptions& opts);
+
+void applyOutlineCmd(SpriteDocument& doc,
+                     UndoManager& undo,
+                     uint32_t outlineAbgr,
+                     bool eightWay);
+
+void rotSpriteCelCmd(SpriteDocument& doc,
+                     UndoManager& undo,
+                     float angleDegrees);
+
+} // namespace pf

@@ -1,0 +1,148 @@
+package com.pixelforge.studio
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.pixelforge.studio.engine.NativeEngine
+import com.pixelforge.studio.mcp.McpBridgeService
+import com.pixelforge.studio.mcp.McpBridgeState
+import com.pixelforge.studio.storage.StorageExporter
+import com.pixelforge.studio.ui.PixelForgeTheme
+import com.pixelforge.studio.ui.StudioScreen
+import com.pixelforge.studio.ui.StudioViewModel
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var vm: StudioViewModel
+    private var pendingMcpPort = McpBridgeState.DEFAULT_PORT
+    private var pendingMcpToken = ""
+
+    private val openAsepriteLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val bytes = StorageExporter.readUriBytes(this, uri)
+            if (bytes != null && NativeEngine.loadAseprite(bytes)) {
+                vm.refreshSpriteState()
+                vm.showStatus("Loaded .aseprite file")
+            } else {
+                vm.showStatus("Failed to parse .aseprite file")
+            }
+        }
+    }
+
+    private val saveAsepriteLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            StorageExporter.writeUriBytes(this, uri, NativeEngine.saveAseprite())
+            vm.showStatus("Saved .aseprite")
+        }
+    }
+
+    private val exportPngLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        if (uri != null) {
+            val info = NativeEngine.getSpriteInfo()
+            val px = NativeEngine.getCompositeRgba(info.activeFrame, onionSkin = false)
+            val png = StorageExporter.encodePngBytes(px, info.width, info.height, scale = 1)
+            StorageExporter.writeUriBytes(this, uri, png)
+            vm.showStatus("Exported PNG (${info.width}x${info.height})")
+        }
+    }
+
+    private val exportWebpLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/webp")
+    ) { uri ->
+        if (uri != null) {
+            val info = NativeEngine.getSpriteInfo()
+            val px = NativeEngine.getCompositeRgba(info.activeFrame, onionSkin = false)
+            val webp = StorageExporter.encodeWebpBytes(px, info.width, info.height, scale = 1)
+            StorageExporter.writeUriBytes(this, uri, webp)
+            vm.showStatus("Exported WebP")
+        }
+    }
+
+    private val exportSheetPngLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        if (uri != null) {
+            val sheet = StorageExporter.buildSpriteSheet(NativeEngine)
+            StorageExporter.writeUriBytes(this, uri, sheet.pngBytes)
+            pendingSheetJson = sheet.jsonMetadata
+            exportSheetJsonLauncher.launch("spritesheet.json")
+        }
+    }
+
+    private var pendingSheetJson: String? = null
+    private val exportSheetJsonLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val json = pendingSheetJson
+        pendingSheetJson = null
+        if (uri != null && json != null) {
+            StorageExporter.writeUriBytes(this, uri, json.toByteArray(Charsets.UTF_8))
+            vm.showStatus("Exported Sprite Sheet + JSON")
+        }
+    }
+
+    private val pickSyncFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            contentResolver.takePersistableUriPermission(uri, flags)
+            vm.setSyncFolder(this, uri)
+        }
+    }
+
+    private val notificationPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        McpBridgeService.start(this, pendingMcpPort, pendingMcpToken)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        vm = StudioViewModel()
+
+        setContent {
+            PixelForgeTheme {
+                StudioScreen(
+                    vm = vm,
+                    onOpenAseprite = { openAsepriteLauncher.launch(arrayOf("*/*")) },
+                    onSaveAseprite = { saveAsepriteLauncher.launch("sprite.aseprite") },
+                    onExportPng = { exportPngLauncher.launch("sprite.png") },
+                    onExportWebp = { exportWebpLauncher.launch("sprite.webp") },
+                    onExportSpriteSheet = { exportSheetPngLauncher.launch("spritesheet.png") },
+                    onPickSyncFolder = { pickSyncFolderLauncher.launch(null) },
+                    onStartMcp = { port, token -> startMcpBridge(port, token) },
+                    onStopMcp = { McpBridgeService.stop(this) }
+                )
+            }
+        }
+    }
+
+    private fun startMcpBridge(port: Int, token: String) {
+        pendingMcpPort = port
+        pendingMcpToken = token
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        McpBridgeService.start(this, port, token)
+    }
+}

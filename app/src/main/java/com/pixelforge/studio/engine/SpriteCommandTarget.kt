@@ -1,0 +1,164 @@
+package com.pixelforge.studio.engine
+
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class LayerInfo(
+    val index: Int,
+    val name: String,
+    val visible: Boolean,
+    val opacity: Int,
+    val blendMode: Int,
+    val isGroup: Boolean
+)
+
+data class FrameInfo(
+    val index: Int,
+    val durationMs: Int
+)
+
+data class SpriteInfo(
+    val width: Int,
+    val height: Int,
+    val colorMode: String,
+    val activeLayer: Int,
+    val activeFrame: Int,
+    val frameCount: Int,
+    val layerCount: Int,
+    val layers: List<LayerInfo>,
+    val frames: List<FrameInfo>,
+    val paletteHex: List<String>
+)
+
+data class DrawOptions(
+    val brushSize: Int = 1,
+    val pixelPerfect: Boolean = true,
+    val symmetryH: Boolean = false,
+    val symmetryV: Boolean = false,
+    val tiled: Boolean = false
+)
+
+enum class StrokeToolMode(val nativeId: Int) {
+    PENCIL(0),
+    ERASER(1),
+    SHADING(2),
+    DITHER(3)
+}
+
+/**
+ * Shared command interface implemented by [NativeEngine] and by test doubles in JVM unit tests.
+ */
+interface SpriteCommandTarget {
+    val revision: StateFlow<Long>
+
+    fun newSprite(width: Int, height: Int, colorMode: Int = 0)
+    fun getSpriteInfoJson(): String
+    fun getSpriteInfo(): SpriteInfo
+    fun getCompositeRgba(frameIndex: Int = -1, onionSkin: Boolean = false): IntArray
+    fun getPixelArgb(x: Int, y: Int): Int
+
+    fun drawPixels(
+        xs: IntArray,
+        ys: IntArray,
+        argbColors: IntArray,
+        symH: Boolean = false,
+        symV: Boolean = false,
+        tiled: Boolean = false
+    )
+
+    fun drawLine(
+        x0: Int, y0: Int, x1: Int, y1: Int,
+        argbColor: Int,
+        erase: Boolean = false,
+        opts: DrawOptions = DrawOptions()
+    )
+
+    fun drawRect(
+        x0: Int, y0: Int, x1: Int, y1: Int,
+        argbColor: Int,
+        filled: Boolean = false,
+        erase: Boolean = false,
+        opts: DrawOptions = DrawOptions()
+    )
+
+    fun drawEllipse(
+        x0: Int, y0: Int, x1: Int, y1: Int,
+        argbColor: Int,
+        filled: Boolean = false,
+        erase: Boolean = false,
+        opts: DrawOptions = DrawOptions()
+    )
+
+    fun floodFill(x: Int, y: Int, argbColor: Int, contiguous: Boolean = true, tiled: Boolean = false)
+    fun applyOutline(argbColor: Int, eightWay: Boolean = false)
+    fun rotSpriteCel(angleDegrees: Float)
+
+    fun addLayer(name: String): Int
+    fun removeLayer(layerIndex: Int): Boolean
+    fun setLayerVisibility(layerIndex: Int, visible: Boolean)
+    fun setLayerOpacity(layerIndex: Int, opacity: Int)
+
+    fun addFrame(durationMs: Int = 100, copyActive: Boolean = false): Int
+    fun deleteFrame(frameIndex: Int): Boolean
+    fun setActiveLayerFrame(layerIndex: Int, frameIndex: Int)
+    fun setPalette(argbColors: IntArray)
+
+    fun undo(): Boolean
+    fun redo(): Boolean
+    fun canUndo(): Boolean
+    fun canRedo(): Boolean
+
+    fun loadAseprite(bytes: ByteArray): Boolean
+    fun saveAseprite(): ByteArray
+}
+
+fun parseSpriteInfoJson(jsonStr: String): SpriteInfo {
+    val root = JSONObject(jsonStr)
+    val layersJson = root.optJSONArray("layers") ?: JSONArray()
+    val layers = buildList {
+        for (i in 0 until layersJson.length()) {
+            val o = layersJson.getJSONObject(i)
+            add(
+                LayerInfo(
+                    index = o.optInt("index", i),
+                    name = o.optString("name", "Layer ${i + 1}"),
+                    visible = o.optBoolean("visible", true),
+                    opacity = o.optInt("opacity", 255),
+                    blendMode = o.optInt("blendMode", 0),
+                    isGroup = o.optBoolean("isGroup", false)
+                )
+            )
+        }
+    }
+    val framesJson = root.optJSONArray("frames") ?: JSONArray()
+    val frames = buildList {
+        for (i in 0 until framesJson.length()) {
+            val o = framesJson.getJSONObject(i)
+            add(
+                FrameInfo(
+                    index = o.optInt("index", i),
+                    durationMs = o.optInt("durationMs", 100)
+                )
+            )
+        }
+    }
+    val palJson = root.optJSONArray("palette") ?: JSONArray()
+    val paletteHex = buildList {
+        for (i in 0 until palJson.length()) {
+            add(palJson.optString(i, "#000000FF"))
+        }
+    }
+    return SpriteInfo(
+        width = root.optInt("width", 32),
+        height = root.optInt("height", 32),
+        colorMode = root.optString("colorMode", "rgba"),
+        activeLayer = root.optInt("activeLayer", 0),
+        activeFrame = root.optInt("activeFrame", 0),
+        frameCount = root.optInt("frameCount", frames.size.coerceAtLeast(1)),
+        layerCount = root.optInt("layerCount", layers.size.coerceAtLeast(1)),
+        layers = layers,
+        frames = frames,
+        paletteHex = paletteHex
+    )
+}
