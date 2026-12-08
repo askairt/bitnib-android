@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -134,8 +135,12 @@ fun McpBridgeSheet(
 
             Spacer(Modifier.height(10.dp))
             val portNum = portText.toIntOrNull() ?: McpBridgeState.DEFAULT_PORT
-            val mcpConfigSnippet = remember(portNum, tokenText) {
-                buildTermuxMcpConfig(portNum, tokenText.trim())
+            val trimmedToken = tokenText.trim()
+            val mcpConfigSnippet = remember(portNum, trimmedToken) {
+                buildTermuxMcpConfig(portNum, trimmedToken)
+            }
+            val agentPromptSnippet = remember(portNum, trimmedToken) {
+                buildTermuxAgentPrompt(portNum, trimmedToken)
             }
 
             OutlinedButton(
@@ -149,6 +154,29 @@ fun McpBridgeSheet(
                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Copy Termux MCP Config (http://127.0.0.1:$portNum/mcp)", fontSize = 12.sp)
+            }
+
+            Spacer(Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = {
+                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("Bitnib AI Agent Prompt", agentPromptSnippet))
+                    vm.showStatus("Copied AI Agent setup prompt")
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    Icons.Default.Terminal,
+                    contentDescription = null,
+                    tint = StudioColors.AccentMcp,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Copy AI Agent Prompt (Server + Termux Setup)",
+                    color = StudioColors.AccentMcp,
+                    fontSize = 12.sp
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -166,7 +194,7 @@ fun McpBridgeSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp)
+                    .height(148.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(StudioColors.Bg)
                     .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
@@ -221,11 +249,59 @@ private fun buildTermuxMcpConfig(port: Int, token: String): String {
     return """
 {
   "mcpServers": {
-    "Bitnib": {
+    "bitnib": {
       "type": "http",
       "url": "http://127.0.0.1:$port/mcp"$headersBlock
     }
   }
 }
+    """.trimIndent()
+}
+
+private fun buildTermuxAgentPrompt(port: Int, token: String): String {
+    val authLine = if (token.isNotBlank()) {
+        "- Authorization header: `Authorization: Bearer $token`"
+    } else {
+        "- Auth: None (localhost 127.0.0.1 only)"
+    }
+    val curlAuth = if (token.isNotBlank()) {
+        "-H \"Authorization: Bearer $token\" "
+    } else {
+        ""
+    }
+    val config = buildTermuxMcpConfig(port, token)
+    return """
+You are connected to **Bitnib**, an on-device Android pixel art studio running a live Streamable HTTP MCP server on localhost.
+
+## 1. Bitnib MCP Server
+- Endpoint: `http://127.0.0.1:$port/mcp` (Streamable HTTP, MCP `2025-03-26`)
+- Health check: `curl -s ${curlAuth}http://127.0.0.1:$port/health`
+$authLine
+
+MCP config JSON:
+```json
+$config
+```
+
+## 2. Termux Requirements
+- Base / Node.js agents (Claude Code, Gemini CLI, Codex CLI):
+  `pkg update && pkg upgrade -y && pkg install -y nodejs-lts curl jq`
+- Python scripts / custom agents:
+  `pkg install -y python curl jq && pip install mcp httpx`
+- If your MCP client only supports stdio instead of Streamable HTTP:
+  `npm install -g mcp-proxy` (or `pip install mcp-proxy`)
+- Optional shared folder access (`~/storage/documents`):
+  `termux-setup-storage`
+
+## 3. Available Bitnib MCP Tools
+- Inspection & canvas: `get_sprite_info`, `new_sprite`, `render_preview` (returns base64 PNG)
+- Drawing: `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `apply_outline`
+- Layers & animation: `add_layer`, `set_layer_visibility`, `add_frame`, `set_active_cel`, `set_palette`
+- Export & history: `export_gif` (animated GIF89a), `export_sprite_sheet`, `undo`, `redo`
+
+## 4. Workflow
+1. Call `get_sprite_info` first to inspect canvas dimensions, layers, frames, and palette.
+2. Draw or animate using the MCP tools (all edits are live on the canvas and undoable).
+3. Call `render_preview` (or `export_gif` for animations) to visually verify your work.
     """.trimIndent()
 }
