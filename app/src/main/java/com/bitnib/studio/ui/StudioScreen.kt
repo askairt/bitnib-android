@@ -139,7 +139,8 @@ fun StudioScreen(
     var showDitherGradientDialog by remember { mutableStateOf(false) }
     var showAdjustHsbDialog by remember { mutableStateOf(false) }
     var showDockedPanel by remember { mutableStateOf(true) }
-    val isWideWorkspace = LocalConfiguration.current.screenWidthDp >= 600
+    val effectiveWidthDp = LocalConfiguration.current.screenWidthDp / StudioColors.uiScale
+    val isWideWorkspace = effectiveWidthDp >= 600f
     var pendingExportTarget by remember { mutableStateOf<ScaledExportTarget?>(null) }
     var lastExportScale by remember { mutableIntStateOf(1) }
     val snackbarHostState = remember { SnackbarHostState() }

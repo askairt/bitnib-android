@@ -153,7 +153,7 @@ private val MANUAL_SECTIONS = listOf(
         entries = listOf(
             ManualEntry("9-Point Anchor Resize", "Open `⋮ → Resize / 2× EPX Upscale`, enter target Width × Height, and choose any anchor corner/edge/center (`↖..↘`) before resizing."),
             ManualEntry("2× EPX & Trim Borders", "Use `2× EPX Pixel-Art Upscale` for sharp pixel-art doubling, `Trim Transparent Borders` in `⋮` to auto-trim blank edges, and `Apply 1px Outline` around sprites."),
-            ManualEntry("Trace Mode & 12 App Themes", "Load a `Reference Image (Trace)` photo with adjustable opacity, or pick from 12 light/dark/retro themes (`Obsidian`, `Paper Light`, `GameBoy DMG`, `PICO-8 Night`, etc.).")
+            ManualEntry("Trace Mode, 12 Themes & UI Scale", "Load a `Reference Image (Trace)` photo with adjustable opacity, pick from 12 light/dark/retro themes, or tune `UI Scale` (`70%–125%`) live inside `⋮ → Theme & UI Scale` without touching system DPI.")
         )
     ),
     ManualSection(

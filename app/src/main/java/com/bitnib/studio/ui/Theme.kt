@@ -5,10 +5,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import kotlin.math.roundToInt
 
 data class StudioTheme(
     val id: String,
@@ -241,8 +246,14 @@ object StudioThemes {
 object StudioColors {
     private const val PREFS_NAME = "bitnib_prefs"
     private const val KEY_THEME_ID = "theme_id"
+    private const val KEY_UI_SCALE = "ui_scale"
+    const val MIN_UI_SCALE = 0.70f
+    const val MAX_UI_SCALE = 1.25f
 
     var current by mutableStateOf(StudioThemes.Obsidian)
+        private set
+
+    var uiScale by mutableFloatStateOf(1.0f)
         private set
 
     val Bg: Color get() = current.bg
@@ -259,6 +270,7 @@ object StudioColors {
     fun loadSaved(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         current = StudioThemes.findById(prefs.getString(KEY_THEME_ID, StudioThemes.Obsidian.id))
+        uiScale = prefs.getFloat(KEY_UI_SCALE, 1.0f).coerceIn(MIN_UI_SCALE, MAX_UI_SCALE)
     }
 
     fun selectAndSave(context: Context, theme: StudioTheme) {
@@ -268,11 +280,25 @@ object StudioColors {
             .putString(KEY_THEME_ID, theme.id)
             .apply()
     }
+
+    fun setUiScaleAndSave(context: Context, scale: Float) {
+        val clamped = ((scale.coerceIn(MIN_UI_SCALE, MAX_UI_SCALE)) * 100f).roundToInt() / 100f
+        uiScale = clamped
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_UI_SCALE, clamped)
+            .apply()
+    }
 }
 
 @Composable
 fun BitnibTheme(content: @Composable () -> Unit) {
     val t = StudioColors.current
+    val baseDensity = LocalDensity.current
+    val scaledDensity = Density(
+        density = baseDensity.density * StudioColors.uiScale,
+        fontScale = baseDensity.fontScale
+    )
     val scheme = if (t.isLight) {
         lightColorScheme(
             primary = t.accentPrimary,
@@ -300,8 +326,10 @@ fun BitnibTheme(content: @Composable () -> Unit) {
             outline = t.border
         )
     }
-    MaterialTheme(
-        colorScheme = scheme,
-        content = content
-    )
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+        MaterialTheme(
+            colorScheme = scheme,
+            content = content
+        )
+    }
 }

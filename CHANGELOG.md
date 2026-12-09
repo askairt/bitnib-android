@@ -2,6 +2,18 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.9.0] - 2026-12-09 (Landscape Docked Workspace, Sprite Sheet & PNG Layer Importer, Palette Quantizer & UI Scale)
+
+### Added
+- **Landscape & Tablet Docked Workspace (`DockedSidePanel`)**:
+  - Wide screens (`effectiveWidthDp >= 600dp`) automatically dock a `232dp` side panel beside the OpenGL canvas with **Palette**, **Layers**, and **Preview** tabs, a top-bar sidebar toggle (`ViewSidebar`), and auto-hidden bottom palette strip to reclaim vertical canvas height.
+- **Sprite Sheet Importer, PNG-to-Layer & Palette Quantizer (`ImageImporter`, `ImportImageDialog`)**:
+  - `⋮ → Import PNG Layer`: Import any PNG image onto a new layer inside an atomic Undo transaction (`Fit Canvas` or `Keep 1:1`).
+  - `⋮ → Import Sheet`: Slice PNG sprite sheets by `Frame W × Frame H` (quick chips `8–64px`, custom `ms` duration, optional `Skip empty frames`) directly into timeline frames.
+  - **Palette Quantizer (`QuantizeMode`)**: Convert imported art cleanly using `Original`, `Nearest`, or `Bayer 4×4` ordered dithering against the active palette, plus unit tests in `ImageImporterTest.kt`.
+- **In-App UI Scale (`70%–125%`) (`Theme.kt`, `ThemePickerSheet.kt`)**:
+  - Adjust Compose UI density live via `⋮ → Theme & UI Scale` (preset chips `75%–120%`, stepped slider, `Reset 100%`, persisted in `SharedPreferences`) without changing system DPI or blurring the physical OpenGL pixel canvas; wide-screen docked threshold adapts dynamically to scaled UI density.
+
 ## [0.8.0] - 2026-12-09 (Release Signing, CI/CD, Stylus Support & Hardware Keyboard Shortcuts)
 
 ### Added

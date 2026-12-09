@@ -144,7 +144,7 @@ fun StudioMenuSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 MenuTile(
-                    label = "App Theme (${StudioThemes.all.size})",
+                    label = "Theme & UI Scale",
                     icon = Icons.Default.Palette,
                     accent = StudioColors.AccentPrimary,
                     modifier = Modifier.weight(1f)
