@@ -438,6 +438,53 @@ object NativeEngine : SpriteCommandTarget {
         return count
     }
 
+    override fun drawText(
+        x: Int, y: Int, text: String, argbColor: Int, scale: Int, spacing: Int
+    ): Int {
+        val count = nativeDrawText(x, y, text, argbColor, scale, spacing)
+        if (count > 0) syncRevision()
+        return count
+    }
+
+    override fun ditherGradient(argbA: Int, argbB: Int, direction: Int, pattern: Int): Boolean {
+        val ok = nativeDitherGradient(argbA, argbB, direction, pattern)
+        if (ok) syncRevision()
+        return ok
+    }
+
+    override fun adjustHsb(
+        hueShiftDeg: Float, satDelta: Float, valDelta: Float, allFrames: Boolean, allLayers: Boolean
+    ): Int {
+        val count = nativeAdjustHsb(hueShiftDeg, satDelta, valDelta, allFrames, allLayers)
+        if (count > 0) syncRevision()
+        return count
+    }
+
+    override fun beginTransaction() {
+        nativeBeginTransaction()
+    }
+
+    override fun endTransaction() {
+        nativeEndTransaction()
+        syncRevision()
+    }
+
+    data class ClipboardImage(val width: Int, val height: Int, val argbPixels: IntArray)
+
+    fun getClipboardArgb(): ClipboardImage? {
+        val raw = nativeGetClipboardRgba() ?: return null
+        if (raw.size < 2) return null
+        val w = raw[0]
+        val h = raw[1]
+        if (w <= 0 || h <= 0 || raw.size < 2 + w * h) return null
+        return ClipboardImage(w, h, raw.copyOfRange(2, 2 + w * h))
+    }
+
+    fun setClipboardArgb(w: Int, h: Int, argbPixels: IntArray) {
+        nativeSetClipboardRgba(w, h, argbPixels)
+        syncRevision()
+    }
+
     fun getSelectionMask(): ByteArray? = nativeGetSelectionMask()
 
     override fun undo(): Boolean {
@@ -546,6 +593,13 @@ object NativeEngine : SpriteCommandTarget {
     private external fun nativeReplaceColor(fromArgb: Int, toArgb: Int, allFrames: Boolean, allLayers: Boolean): Int
     private external fun nativeUpdatePaletteEntry(index: Int, argbColor: Int): Boolean
     private external fun nativeExtractPaletteFromSprite(maxColors: Int): Int
+    private external fun nativeDrawText(x: Int, y: Int, text: String, argbColor: Int, scale: Int, spacing: Int): Int
+    private external fun nativeDitherGradient(argbA: Int, argbB: Int, direction: Int, pattern: Int): Boolean
+    private external fun nativeAdjustHsb(hueShiftDeg: Float, satDelta: Float, valDelta: Float, allFrames: Boolean, allLayers: Boolean): Int
+    private external fun nativeGetClipboardRgba(): IntArray?
+    private external fun nativeSetClipboardRgba(w: Int, h: Int, argbPixels: IntArray)
+    private external fun nativeBeginTransaction()
+    private external fun nativeEndTransaction()
     private external fun nativeUndo(): Boolean
     private external fun nativeRedo(): Boolean
     private external fun nativeCanUndo(): Boolean

@@ -28,36 +28,41 @@ Clean-room, phone-first Android-native pixel art studio built with **Kotlin + Je
 - **C++20 NDK Core Engine (`app/src/main/cpp/engine/`)**
   - `document.h/.cpp` — `RGBA` & `INDEXED` color modes, layers, groups, linked cels, frames, tags, Endesga-32 starter palette, and lossless `RawChunk` passthrough.
   - `compositor.h/.cpp` — Layer blending (`NORMAL`, `MULTIPLY`, `SCREEN`, `OVERLAY`, `DARKEN`, `LIGHTEN`, `ADDITION`), per-layer opacity, previous-frame Ghost Guide (`onionMode = 1`), and prev+next Onion Skinning (`onionMode = 2`).
-  - `tools.h/.cpp` — Transactional `UndoManager` (64 states), non-destructive `FloatingSelection` (drag, RotSprite rotate, flip, and `+ Layer` promotion), Pixel-Perfect stroke filter, Symmetry (H/V), Tiled mode, Pencil, Eraser, Scanline Flood Fill, Bresenham Line, Rect, Ellipse, Shading Ink, Ordered Bayer Dithering, 1px Outline, Marquee / **Magic Wand** / **Lasso** masked selections, **Crop to Selection**, **Trim Transparent Borders**, Custom Brush Stamp, Layer Groups (`Nest`/`Ungroup`, inherited lock/visibility), Frame Reorder (`moveFrameCmd` + linked-cel normalization), Unlinked `Copy Cel` / `Paste Cel`, 9-Point Anchor Canvas Resize, **2× EPX Upscale**, and **Sprite Palette Extraction**.
+  - `tools.h/.cpp` — Transactional `UndoManager` (64 states, 128 MB budget & atomic multi-step transactions), non-destructive `FloatingSelection` (drag, RotSprite rotate, flip, and `+ Layer` promotion), Pixel-Perfect stroke filter, Symmetry (H/V), Tiled mode, Pencil, Eraser, Scanline Flood Fill, Bresenham Line, Rect, Ellipse, Shading Ink, Ordered Bayer Dithering, **Dither Gradient Fill**, **5×7 Bitmap Pixel Text**, **Hue / Sat / Bright Adjustment**, 1px Outline, Marquee / **Magic Wand** / **Lasso** masked selections, **Crop to Selection**, **Trim Transparent Borders**, Custom Brush Stamp, Layer Groups (`Nest`/`Ungroup`, inherited lock/visibility), Frame Reorder (`moveFrameCmd` + linked-cel normalization), Unlinked `Copy Cel` / `Paste Cel`, 9-Point Anchor Canvas Resize, **2× EPX Upscale**, and **Sprite Palette Extraction**.
   - `aseprite_io.h/.cpp` — Clean-room `.ase`/`.aseprite` binary reader/writer (`zlib` compressed cels, layers, palettes, tags, and unknown-chunk passthrough).
 - **Phone-First Smart Cursor, Pinned Frame Strip & OpenGL ES 2.0 Canvas (`app/src/main/java/com/bitnib/studio/canvas/`)**
   - **Pinned Top Frame Strip & Ghost Guide**: Toggleable top strip (`Frames` pill) for rapid animation workflow with instant frame switching (`F1..Fn`), `+`, `Dup`, Play/Pause, and `Ghost:Off` / `Ghost:Prev` / `Ghost:Both` ghost-frame guides.
+  - **Seamless `3×3` Preview & Major Tile Grid**: Toggleable `3×3` wrap-around neighbor rendering and `8×8` / `16×16` / `32×32` `TGrid` dividers for seamless tile authoring.
   - **Contoured Wand & Lasso Outlines**: True pixel-boundary OpenGL contour outlines for Magic Wand and Lasso selections, plus a theme-adaptive checkerboard and pixel grid.
   - **Reference Image Trace Mode**: Overlay a reference photo across the pixel canvas with adjustable trace opacity (`Reference Image (Trace)` in the `⋮` menu).
   - **Two-Hand Smart Cursor Mode**: Hold `DRAW` or `ERASE` with one thumb and drag anywhere on the canvas with your other hand to paint smoothly pixel-by-pixel—or tap the 1px D-pad on the counter side for single-pixel nudges.
   - **Left/Right Handedness Swap**: Tap `⇄` above the action pad (or `Draw:L` / `Draw:R` in the modifier strip) to place the active tool button on your preferred side; the 1px arrow D-pad automatically stays on the counter side.
   - **Multi-Touch Gestures**: 2-finger pinch/zoom & pan, 2-finger tap to Undo, 3-finger tap to Redo, plus toggleable Direct Touch mode.
-- **12 App Themes, Color Picker, Floating Preview & Autosave (`app/src/main/java/com/bitnib/studio/ui/`)**
+- **12 App Themes, Compact Menu, Custom Brush Library & Tilemap Slicer (`app/src/main/java/com/bitnib/studio/ui/`)**
+  - **Categorized Compact Menu (`StudioMenuSheet`)**: Organized `FILE & PROJECT`, `EXPORT (1×–8×)`, `CANVAS & EFFECTS`, and `APP & HELP` bottom sheet.
+  - **Persistent Custom Brush Library (`BrushLibrarySheet`)** & **Tileset Slicer (`TilesetSheet`)**: Save persistent custom stamp brushes, slice canvases into deduplicated `8×8` / `16×16` / `32×32` tiles (tap any tile to equip as `Stamp`), and run **Pixel Text**, **Dither Gradient Fill**, and **Adjust Hue / Sat / Bright** dialogs.
   - **Non-Destructive Floating Selection & Smart Cursor Reuse**: Drag inside any Marquee/Wand/Lasso cutout, use **Flip H/V** or **RotSprite `Rot45°`** without overwriting underlying artwork, promote to **`+ Layer`** or merge with **`Done`**, and toggle **`CURSOR` / `MOVE SEL`** to reuse the Smart Cursor D-pad (plus **`Crop`** to selection).
   - **12 App Themes & In-App User Manual**: 12 light/dark/retro themes via `⋮ → App Theme (12)`, plus a searchable 5-tab **`User Manual & Guide`** (`ManualSheet`) inside the `⋮` overflow menu.
   - Tap the active swatch for **Pro Palette Studio** (`ColorPickerSheet`): **RGBA ↔ Indexed** conversion, **`Extract from Sprite`** palette generator, persistent **`Save Preset`** custom palettes, live swatch remap (`Update Swatch #i`), `Replace (Cel)` / `Replace (All)`, HSV + Alpha sliders, **Hue-Shifted 5-Step Ramps**, built-in presets (`Endesga-32`, `PICO-8`, `Sweetie-16`, `GameBoy-4`), and **`.gpl` / `.hex` / `.pal` Import & `.gpl` Export**.
   - Toggleable **Floating Live Preview** card (`1x`/`2x`/`3x`), **Track B Hierarchical Timeline & Cel Matrix** in `TimelineLayersSheet` (Collapsible Layer Groups `+ Group` / `Nest` / `Ungroup`, `Copy Cel` / `Paste Cel`, `← Move` / `Move →` frame reorder, Clear / Link Prev / Unlink, layer visibility/lock/rename/`Up ↑`/`Down ↓`/`Dup`/`Merge ↓`, opacity slider, blend modes, tag-scoped Forward/Reverse/Ping-Pong playback), **9-Point Anchor Resize / 2× EPX**, **Trim Transparent Borders**, and **Project Gallery & Autosave**.
 - **Exports (`app/src/main/java/com/bitnib/studio/storage/`)**
-  - `.aseprite`, PNG, WebP, **Animated GIF89a** (`GifEncoder`), and Sprite Sheet PNG + Aseprite-compatible JSON metadata.
+  - `.aseprite`, crisp **`1× / 2× / 4× / 8×` scaled PNG**, **WebP**, **Animated GIF89a** (`GifEncoder`), **Sprite Sheet PNG + Aseprite JSON**, and **Deduplicated Tileset PNG + Tiled `.tmj` Map**.
 
-## On-Device Termux MCP Bridge (`50 Tools`)
+## On-Device Termux MCP Bridge (`56 Tools`, `4 Resources`, `4 Prompts`)
 
 Bitnib runs a **Streamable HTTP MCP (`2025-03-26`)** server bound strictly to `127.0.0.1` (default port `38421`, optional Bearer token) inside an Android `dataSync` Foreground Service—so **Termux does not need root, ADB, or custom bridge binaries**.
 
-- **Automatic Tool Discovery**: `initialize` returns the live `serverInfo.version` (`BuildConfig.VERSION_NAME`) and MCP `instructions` directing clients to call `tools/list`; `GET /health` reports `version`, `toolCount`, and `toolsHash`, and `GET /tools` returns the full live tool schema catalog for quick Termux checks.
+- **Automatic Tool Discovery**: `initialize` returns the live `serverInfo.version` (`BuildConfig.VERSION_NAME`) and MCP `instructions` directing clients to call `tools/list`; `GET /health` reports `version`, `toolCount`, `toolsHash`, `resourceCount`, and `promptCount`, and `GET /tools` returns the full live tool schema catalog for quick Termux checks.
 
-### Available MCP Tools
+### Available MCP Tools (`56`), Resources (`4`), & Prompts (`4`)
 - **Inspection & Canvas:** `get_sprite_info`, `get_cel_grid` (ASCII grid + color legend), `new_sprite`, `resize_canvas` (9-point `anchorX`/`anchorY`), `crop_to_selection`, `trim_canvas`, `upscale_2x_epx`, `convert_color_mode`, `render_preview` (base64 PNG)
-- **Fast Grid / Image Drawing:** `draw_grid` (1-call ASCII rows + palette map), `draw_image` (base64 PNG blit)
-- **Drawing & Selection:** `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `apply_outline`, `replace_color`, `set_selection`, `magic_wand_select`, `lasso_select`, `flip_selection`
+- **Fast Grid / Image / Text Drawing:** `draw_grid` (1-call ASCII rows + palette map), `draw_image` (base64 PNG blit), `draw_text` (`5×7` bitmap pixel font), **`batch_calls`** (execute up to 64 calls inside 1 atomic Undo transaction)
+- **Drawing, Shading & Selection:** `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `dither_gradient` (`Bayer 2×2` / `4×4` / `Smooth`), `adjust_hsb`, `apply_outline`, `replace_color`, `set_selection`, `magic_wand_select`, `lasso_select`, `flip_selection`
 - **Layers, Groups & Cels:** `add_layer`, `add_group_layer`, `set_layer_parent`, `set_layer_collapsed`, `delete_layer`, `rename_layer`, `set_layer_locked`, `move_layer`, `duplicate_layer`, `merge_layer_down`, `set_layer_visibility`, `set_layer_blend_mode`, `set_active_cel`, `link_cel`, `unlink_cel`, `copy_cel`, `clear_cel`
 - **Palette & Animation:** `set_palette`, `update_palette_entry`, `extract_palette_from_sprite`, `add_frame`, `move_frame`, `delete_frame`, `set_frame_duration`, `add_tag`
-- **Export & History:** `export_gif` (animated GIF89a), `export_sprite_sheet`, `undo`, `redo`
+- **Export & History:** `export_png` (scaled PNG), `export_gif` (animated GIF89a), `export_sprite_sheet`, `export_tileset` (Tiled `.tmj` + PNG), `undo`, `redo`
+- **MCP Resources (`resources/list`, `resources/read`):** `bitnib://sprite/info`, `bitnib://sprite/palette`, `bitnib://sprite/preview.png`, `bitnib://server/tools`
+- **MCP Prompts (`prompts/list`, `prompts/get`):** `walk_cycle`, `idle_bounce`, `seamless_tile`, `pixel_icon`
 
 ### Termux Requirements & Setup
 1. Install Termux and packages for your AI agent:

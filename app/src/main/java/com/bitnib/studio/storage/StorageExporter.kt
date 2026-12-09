@@ -64,8 +64,9 @@ object StorageExporter {
         val sheetHeight: Int
     )
 
-    fun buildSpriteSheet(engine: SpriteCommandTarget, columns: Int = 0): SpriteSheetResult {
+    fun buildSpriteSheet(engine: SpriteCommandTarget, columns: Int = 0, scale: Int = 1): SpriteSheetResult {
         val info = engine.getSpriteInfo()
+        val s = scale.coerceIn(1, 8)
         val count = info.frameCount.coerceAtLeast(1)
         val cols = if (columns > 0) columns.coerceAtMost(count) else count
         val rows = (count + cols - 1) / cols
@@ -92,16 +93,26 @@ object StorageExporter {
             framesJson.put(
                 "frame_$fi",
                 JSONObject()
-                    .put("frame", JSONObject().put("x", dstX).put("y", dstY).put("w", info.width).put("h", info.height))
+                    .put(
+                        "frame",
+                        JSONObject()
+                            .put("x", dstX * s)
+                            .put("y", dstY * s)
+                            .put("w", info.width * s)
+                            .put("h", info.height * s)
+                    )
                     .put("duration", dur)
             )
         }
 
+        val outW = sheetW * s
+        val outH = sheetH * s
         val metaJson = JSONObject()
             .put("app", "Bitnib Android")
             .put("version", "1.0")
+            .put("scale", s)
             .put("format", "RGBA8888")
-            .put("size", JSONObject().put("w", sheetW).put("h", sheetH))
+            .put("size", JSONObject().put("w", outW).put("h", outH))
             .put("layers", JSONArray().apply {
                 info.layers.forEach { put(JSONObject().put("name", it.name)) }
             })
@@ -110,12 +121,12 @@ object StorageExporter {
             .put("frames", framesJson)
             .put("meta", metaJson)
 
-        val pngBytes = encodePngBytes(sheetPixels, sheetW, sheetH, scale = 1)
+        val pngBytes = encodePngBytes(sheetPixels, sheetW, sheetH, scale = s)
         return SpriteSheetResult(
             pngBytes = pngBytes,
             jsonMetadata = root.toString(2),
-            sheetWidth = sheetW,
-            sheetHeight = sheetH
+            sheetWidth = outW,
+            sheetHeight = outH
         )
     }
 

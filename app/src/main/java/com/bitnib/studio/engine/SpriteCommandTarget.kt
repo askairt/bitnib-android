@@ -174,6 +174,13 @@ interface SpriteCommandTarget {
     fun updatePaletteEntry(index: Int, argbColor: Int): Boolean
     fun extractPaletteFromSprite(maxColors: Int = 256): Int
 
+    fun drawText(x: Int, y: Int, text: String, argbColor: Int, scale: Int = 1, spacing: Int = 1): Int
+    fun ditherGradient(argbA: Int, argbB: Int, direction: Int, pattern: Int): Boolean
+    fun adjustHsb(hueShiftDeg: Float, satDelta: Float, valDelta: Float, allFrames: Boolean = false, allLayers: Boolean = false): Int
+
+    fun beginTransaction() {}
+    fun endTransaction() {}
+
     fun undo(): Boolean
     fun redo(): Boolean
     fun canUndo(): Boolean

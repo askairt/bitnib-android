@@ -23,6 +23,7 @@ import com.bitnib.studio.engine.NativeEngine
 import com.bitnib.studio.mcp.McpBridgeService
 import com.bitnib.studio.mcp.McpBridgeState
 import com.bitnib.studio.storage.StorageExporter
+import com.bitnib.studio.storage.TilesetExporter
 import com.bitnib.studio.ui.BitnibTheme
 import com.bitnib.studio.ui.SplashOverlay
 import com.bitnib.studio.ui.StudioColors
@@ -58,15 +59,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var pendingExportScale: Int = 1
+
     private val exportPngLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("image/png")
     ) { uri ->
         if (uri != null) {
+            val scale = pendingExportScale.coerceIn(1, 8)
             val info = NativeEngine.getSpriteInfo()
             val px = NativeEngine.getCompositeRgba(info.activeFrame, onionMode = 0)
-            val png = StorageExporter.encodePngBytes(px, info.width, info.height, scale = 1)
+            val png = StorageExporter.encodePngBytes(px, info.width, info.height, scale = scale)
             StorageExporter.writeUriBytes(this, uri, png)
-            vm.showStatus("Exported PNG (${info.width}x${info.height})")
+            vm.showStatus("Exported PNG (${info.width * scale}×${info.height * scale})")
         }
     }
 
@@ -74,11 +78,12 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.CreateDocument("image/webp")
     ) { uri ->
         if (uri != null) {
+            val scale = pendingExportScale.coerceIn(1, 8)
             val info = NativeEngine.getSpriteInfo()
             val px = NativeEngine.getCompositeRgba(info.activeFrame, onionMode = 0)
-            val webp = StorageExporter.encodeWebpBytes(px, info.width, info.height, scale = 1)
+            val webp = StorageExporter.encodeWebpBytes(px, info.width, info.height, scale = scale)
             StorageExporter.writeUriBytes(this, uri, webp)
-            vm.showStatus("Exported WebP")
+            vm.showStatus("Exported WebP (${info.width * scale}×${info.height * scale})")
         }
     }
 
@@ -86,9 +91,10 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.CreateDocument("image/gif")
     ) { uri ->
         if (uri != null) {
-            val gif = StorageExporter.encodeAnimatedGif(NativeEngine, scale = 1)
+            val scale = pendingExportScale.coerceIn(1, 8)
+            val gif = StorageExporter.encodeAnimatedGif(NativeEngine, scale = scale)
             StorageExporter.writeUriBytes(this, uri, gif)
-            vm.showStatus("Exported Animated GIF (${gif.size} bytes)")
+            vm.showStatus("Exported GIF ${scale}× (${gif.size} bytes)")
         }
     }
 
@@ -96,7 +102,8 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.CreateDocument("image/png")
     ) { uri ->
         if (uri != null) {
-            val sheet = StorageExporter.buildSpriteSheet(NativeEngine)
+            val scale = pendingExportScale.coerceIn(1, 8)
+            val sheet = StorageExporter.buildSpriteSheet(NativeEngine, scale = scale)
             StorageExporter.writeUriBytes(this, uri, sheet.pngBytes)
             pendingSheetJson = sheet.jsonMetadata
             exportSheetJsonLauncher.launch("spritesheet.json")
@@ -186,6 +193,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var pendingTilesetSize: Int = 16
+    private var pendingTilesetSkipEmpty: Boolean = true
+
+    private val exportTilesetPngLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        if (uri != null) {
+            val info = NativeEngine.getSpriteInfo()
+            val abgr = NativeEngine.getCompositeRgba(info.activeFrame, onionMode = 0)
+            val res = TilesetExporter.slicePixels(
+                abgr, info.width, info.height, pendingTilesetSize, pendingTilesetSize, pendingTilesetSkipEmpty
+            )
+            StorageExporter.writeUriBytes(this, uri, TilesetExporter.encodeTilesetPng(res))
+            vm.showStatus("Exported Tileset (${res.uniqueTiles.size} tiles)")
+        }
+    }
+
+    private val exportTiledJsonLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val info = NativeEngine.getSpriteInfo()
+            val abgr = NativeEngine.getCompositeRgba(info.activeFrame, onionMode = 0)
+            val res = TilesetExporter.slicePixels(
+                abgr, info.width, info.height, pendingTilesetSize, pendingTilesetSize, pendingTilesetSkipEmpty
+            )
+            val json = TilesetExporter.buildTiledJson(res, "tileset_${pendingTilesetSize}px.png")
+            StorageExporter.writeUriBytes(this, uri, json.toByteArray(Charsets.UTF_8))
+            vm.showStatus("Exported Tiled .tmj (${res.mapCols}×${res.mapRows})")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         StudioColors.loadSaved(this)
@@ -200,14 +239,36 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     onOpenAseprite = { openAsepriteLauncher.launch(arrayOf("*/*")) },
                     onSaveAseprite = { saveAsepriteLauncher.launch("sprite.aseprite") },
-                    onExportPng = { exportPngLauncher.launch("sprite.png") },
-                    onExportWebp = { exportWebpLauncher.launch("sprite.webp") },
-                    onExportGif = { exportGifLauncher.launch("animation.gif") },
-                    onExportSpriteSheet = { exportSheetPngLauncher.launch("spritesheet.png") },
+                    onExportPng = { scale ->
+                        pendingExportScale = scale
+                        exportPngLauncher.launch("sprite_${scale}x.png")
+                    },
+                    onExportWebp = { scale ->
+                        pendingExportScale = scale
+                        exportWebpLauncher.launch("sprite_${scale}x.webp")
+                    },
+                    onExportGif = { scale ->
+                        pendingExportScale = scale
+                        exportGifLauncher.launch("animation_${scale}x.gif")
+                    },
+                    onExportSpriteSheet = { scale ->
+                        pendingExportScale = scale
+                        exportSheetPngLauncher.launch("spritesheet_${scale}x.png")
+                    },
                     onPickSyncFolder = { pickSyncFolderLauncher.launch(null) },
                     onPickReferenceImage = { pickReferenceLauncher.launch("image/*") },
                     onImportPalette = { importPaletteLauncher.launch(arrayOf("*/*")) },
                     onExportPaletteGpl = { exportPaletteLauncher.launch("bitnib-palette.gpl") },
+                    onExportTilesetPng = { sz, skip ->
+                        pendingTilesetSize = sz
+                        pendingTilesetSkipEmpty = skip
+                        exportTilesetPngLauncher.launch("tileset_${sz}px.png")
+                    },
+                    onExportTiledJson = { sz, skip ->
+                        pendingTilesetSize = sz
+                        pendingTilesetSkipEmpty = skip
+                        exportTiledJsonLauncher.launch("tilemap_${sz}px.tmj")
+                    },
                     onStartMcp = { port, token -> startMcpBridge(port, token) },
                     onStopMcp = { McpBridgeService.stop(this) }
                 )

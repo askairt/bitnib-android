@@ -4,6 +4,7 @@ import com.bitnib.studio.engine.DrawOptions
 import com.bitnib.studio.engine.SpriteCommandTarget
 import com.bitnib.studio.storage.DecodedImage
 import com.bitnib.studio.storage.StorageExporter
+import com.bitnib.studio.storage.TilesetExporter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +55,8 @@ class McpProtocol(
             .put("protocol", PROTOCOL_VERSION)
             .put("toolCount", toolCount)
             .put("toolsHash", toolsHash)
+            .put("resourceCount", 4)
+            .put("promptCount", 4)
             .toString()
 
     fun getToolsJson(): String =
@@ -67,11 +70,11 @@ class McpProtocol(
             .toString()
 
     private fun buildInstructions(): String =
-        "Bitnib v$serverVersion ($toolCount tools, hash $toolsHash) is live on device. " +
-            "Always inspect available tools via `tools/list` (or `GET /tools`) to pick up new capabilities. " +
-            "Recommended workflow: 1) Call `get_sprite_info` (or `get_cel_grid`) to inspect dimensions, layers, frames, and palette. " +
-            "2) Prefer `draw_grid` or `draw_image` for fast multi-pixel edits in 1 call. " +
-            "3) Visually verify results with `render_preview` or `export_gif`."
+        "Bitnib v$serverVersion ($toolCount tools, 4 resources, 4 prompts, hash $toolsHash) is live on device. " +
+            "Always inspect available tools via `tools/list` (or `GET /tools`), resources via `resources/list`, and templates via `prompts/list`. " +
+            "Recommended workflow: 1) Read `bitnib://sprite/info` or call `get_sprite_info`. " +
+            "2) Prefer `draw_grid`, `draw_image`, or `batch_calls` (transactional multi-step edits in 1 HTTP call & 1 Undo step). " +
+            "3) Visually verify results with `export_png` / `render_preview` / `export_gif`."
 
     fun clearLogs() {
         _logs.value = emptyList()
@@ -120,7 +123,13 @@ class McpProtocol(
                     .put("protocolVersion", if (clientProto.isNotBlank()) clientProto else PROTOCOL_VERSION)
                     .put(
                         "capabilities",
-                        JSONObject().put("tools", JSONObject().put("listChanged", false))
+                        JSONObject()
+                            .put("tools", JSONObject().put("listChanged", false))
+                            .put(
+                                "resources",
+                                JSONObject().put("subscribe", false).put("listChanged", false)
+                            )
+                            .put("prompts", JSONObject().put("listChanged", false))
                     )
                     .put(
                         "serverInfo",
@@ -148,6 +157,39 @@ class McpProtocol(
                 }
                 val toolResult = executeTool(toolName, args)
                 successResponse(id, toolResult)
+            }
+
+            "resources/list" -> successResponse(id, handleResourcesList())
+
+            "resources/read" -> {
+                val uri = params.optString("uri", "")
+                if (uri.isBlank()) {
+                    errorResponse(id, -32602, "Invalid params: missing resource uri")
+                } else {
+                    val res = handleResourcesRead(uri)
+                    if (res == null) {
+                        errorResponse(id, -32602, "Unknown resource URI: $uri")
+                    } else {
+                        successResponse(id, res)
+                    }
+                }
+            }
+
+            "prompts/list" -> successResponse(id, handlePromptsList())
+
+            "prompts/get" -> {
+                val promptName = params.optString("name", "")
+                val promptArgs = params.optJSONObject("arguments") ?: JSONObject()
+                if (promptName.isBlank()) {
+                    errorResponse(id, -32602, "Invalid params: missing prompt name")
+                } else {
+                    val res = handlePromptsGet(promptName, promptArgs)
+                    if (res == null) {
+                        errorResponse(id, -32602, "Unknown prompt: $promptName")
+                    } else {
+                        successResponse(id, res)
+                    }
+                }
             }
 
             else -> errorResponse(id, -32601, "Method not found: $method")
@@ -322,9 +364,10 @@ class McpProtocol(
 
                 "export_sprite_sheet" -> {
                     val cols = args.optInt("columns", 0)
-                    val sheet = StorageExporter.buildSpriteSheet(engine, cols)
+                    val scale = args.optInt("scale", 1).coerceIn(1, 8)
+                    val sheet = StorageExporter.buildSpriteSheet(engine, cols, scale)
                     val b64 = Base64.getEncoder().encodeToString(sheet.pngBytes)
-                    appendLog(name, "Exported sheet ${sheet.sheetWidth}x${sheet.sheetHeight}", true)
+                    appendLog(name, "Exported sheet ${sheet.sheetWidth}x${sheet.sheetHeight} (${scale}x)", true)
                     JSONObject()
                         .put("isError", false)
                         .put(
@@ -730,6 +773,123 @@ class McpProtocol(
                     textContent("{\"ok\":${count > 0},\"extractedCount\":$count}")
                 }
 
+                "draw_text" -> {
+                    val x = args.optInt("x", 0)
+                    val y = args.optInt("y", 0)
+                    val text = args.getString("text")
+                    val col = parseHexColor(args.optString("color", "#FFFFFFFF"))
+                    val scale = args.optInt("scale", 1).coerceIn(1, 8)
+                    val spacing = args.optInt("spacing", 1).coerceIn(0, 8)
+                    val drawn = engine.drawText(x, y, text, col, scale, spacing)
+                    appendLog(name, "Text '$text' ($drawn px)", drawn > 0)
+                    textContent("{\"ok\":${drawn > 0},\"pixelsDrawn\":$drawn}")
+                }
+
+                "dither_gradient" -> {
+                    val colA = parseHexColor(args.getString("colorA"))
+                    val colB = parseHexColor(args.getString("colorB"))
+                    val dirStr = args.optString("direction", "vertical").lowercase(Locale.US)
+                    val dirId = when (dirStr) {
+                        "horizontal", "horiz", "h" -> 1
+                        "diagonal", "diag", "d" -> 2
+                        "radial", "r" -> 3
+                        else -> 0
+                    }
+                    val patStr = args.optString("pattern", "bayer4").lowercase(Locale.US)
+                    val patId = when (patStr) {
+                        "bayer2", "2x2" -> 0
+                        "smooth", "linear" -> 2
+                        else -> 1
+                    }
+                    val ok = engine.ditherGradient(colA, colB, dirId, patId)
+                    appendLog(name, "Dither gradient ($dirStr, $patStr)", ok)
+                    textContent("{\"ok\":$ok}")
+                }
+
+                "adjust_hsb" -> {
+                    val hue = args.optDouble("hueShiftDeg", 0.0).toFloat()
+                    val sat = args.optDouble("satDelta", 0.0).toFloat()
+                    val valD = args.optDouble("valDelta", 0.0).toFloat()
+                    val allF = args.optBoolean("allFrames", false)
+                    val allL = args.optBoolean("allLayers", false)
+                    val touched = engine.adjustHsb(hue, sat, valD, allF, allL)
+                    appendLog(name, "Adjusted HSB ($touched px)", true)
+                    textContent("{\"ok\":true,\"pixelsAdjusted\":$touched}")
+                }
+
+                "export_tileset" -> {
+                    val info = engine.getSpriteInfo()
+                    val frameIdx = args.optInt("frameIndex", info.activeFrame)
+                    val tw = args.optInt("tileWidth", 16).coerceIn(1, 256)
+                    val th = args.optInt("tileHeight", 16).coerceIn(1, 256)
+                    val skipEmpty = args.optBoolean("skipEmpty", true)
+                    val maxCols = args.optInt("columns", 0).coerceAtLeast(0)
+                    val scale = args.optInt("scale", 1).coerceIn(1, 8)
+                    val abgr = engine.getCompositeRgba(frameIdx, onionMode = 0)
+                    val res = TilesetExporter.slicePixels(
+                        abgrPixels = abgr,
+                        spriteW = info.width,
+                        spriteH = info.height,
+                        tileW = tw,
+                        tileH = th,
+                        skipEmpty = skipEmpty,
+                        maxCols = maxCols
+                    )
+                    val pngBytes = pngEncoder(res.tilesetAbgr, res.tilesetWidth, res.tilesetHeight, scale)
+                    val b64 = Base64.getEncoder().encodeToString(pngBytes)
+                    val tmjJson = TilesetExporter.buildTiledJson(res, "tileset.png", scale)
+                    appendLog(name, "Tileset ${res.uniqueTiles.size} tiles (${tw}x${th})", true)
+                    JSONObject()
+                        .put("isError", false)
+                        .put(
+                            "content",
+                            JSONArray()
+                                .put(
+                                    JSONObject()
+                                        .put("type", "image")
+                                        .put("data", b64)
+                                        .put("mimeType", "image/png")
+                                )
+                                .put(
+                                    JSONObject()
+                                        .put("type", "text")
+                                        .put("text", tmjJson)
+                                )
+                        )
+                }
+
+                "export_png" -> {
+                    val info = engine.getSpriteInfo()
+                    val frameIdx = args.optInt("frameIndex", info.activeFrame)
+                    val scale = args.optInt("scale", 4).coerceIn(1, 8)
+                    val pixels = engine.getCompositeRgba(frameIdx, onionMode = 0)
+                    val pngBytes = pngEncoder(pixels, info.width, info.height, scale)
+                    val b64 = Base64.getEncoder().encodeToString(pngBytes)
+                    appendLog(name, "Exported PNG F$frameIdx (${info.width * scale}x${info.height * scale})", true)
+                    JSONObject()
+                        .put("isError", false)
+                        .put(
+                            "content",
+                            JSONArray()
+                                .put(
+                                    JSONObject()
+                                        .put("type", "image")
+                                        .put("data", b64)
+                                        .put("mimeType", "image/png")
+                                )
+                                .put(
+                                    JSONObject()
+                                        .put("type", "text")
+                                        .put(
+                                            "text",
+                                            "Exported frame $frameIdx (${info.width * scale}x${info.height * scale} px, scale ${scale}x)"
+                                        )
+                                )
+                        )
+                }
+
+                "batch_calls" -> executeBatchCalls(args)
+
                 "undo" -> {
                     val ok = engine.undo()
                     appendLog(name, if (ok) "Undid last edit" else "Nothing to undo", true)
@@ -765,6 +925,216 @@ class McpProtocol(
                 )
             )
 
+    private fun executeBatchCalls(args: JSONObject): JSONObject {
+        val calls = args.optJSONArray("calls")
+            ?: return textContent("Missing 'calls' array", isError = true)
+        val stopOnError = args.optBoolean("stopOnError", true)
+        val total = minOf(calls.length(), 64)
+        val results = JSONArray()
+        var executed = 0
+        var anyError = false
+
+        engine.beginTransaction()
+        try {
+            for (i in 0 until total) {
+                val item = calls.optJSONObject(i) ?: JSONObject()
+                val subName = item.optString("name", "")
+                val subArgs = item.optJSONObject("arguments") ?: JSONObject()
+                val res = if (subName == "batch_calls") {
+                    textContent("Nested batch_calls is not allowed", isError = true)
+                } else if (subName.isBlank()) {
+                    textContent("Missing tool name at index $i", isError = true)
+                } else {
+                    executeTool(subName, subArgs)
+                }
+                val isErr = res.optBoolean("isError", false)
+                val firstText = res.optJSONArray("content")
+                    ?.optJSONObject(0)
+                    ?.optString("text", "")
+                    .orEmpty()
+                results.put(
+                    JSONObject()
+                        .put("index", i)
+                        .put("name", subName)
+                        .put("isError", isErr)
+                        .put("summary", firstText.take(240))
+                )
+                executed++
+                if (isErr) {
+                    anyError = true
+                    if (stopOnError) break
+                }
+            }
+        } finally {
+            engine.endTransaction()
+        }
+
+        appendLog("batch_calls", "Executed $executed/$total steps (1 Undo txn)", !anyError)
+        val summary = JSONObject()
+            .put("ok", !anyError)
+            .put("executed", executed)
+            .put("total", total)
+            .put("results", results)
+            .toString()
+        return textContent(summary, isError = anyError && stopOnError)
+    }
+
+    private fun handleResourcesList(): JSONObject {
+        val list = JSONArray()
+            .put(
+                JSONObject()
+                    .put("uri", "bitnib://sprite/info")
+                    .put("name", "Active Sprite Info")
+                    .put("description", "Live dimensions, colorMode, active layer/frame, layers, cels, frames, and palette JSON.")
+                    .put("mimeType", "application/json")
+            )
+            .put(
+                JSONObject()
+                    .put("uri", "bitnib://sprite/palette")
+                    .put("name", "Active Sprite Palette")
+                    .put("description", "Current sprite palette hex array and color mode.")
+                    .put("mimeType", "application/json")
+            )
+            .put(
+                JSONObject()
+                    .put("uri", "bitnib://sprite/preview.png")
+                    .put("name", "Active Frame Preview PNG")
+                    .put("description", "Nearest-neighbor 4x rendered PNG of the active frame.")
+                    .put("mimeType", "image/png")
+            )
+            .put(
+                JSONObject()
+                    .put("uri", "bitnib://server/tools")
+                    .put("name", "Bitnib Live MCP Catalog")
+                    .put("description", "Live tool schemas, count, server version, and toolsHash.")
+                    .put("mimeType", "application/json")
+            )
+        return JSONObject().put("resources", list)
+    }
+
+    private fun handleResourcesRead(uri: String): JSONObject? {
+        val contentItem = when (uri) {
+            "bitnib://sprite/info" -> JSONObject()
+                .put("uri", uri)
+                .put("mimeType", "application/json")
+                .put("text", engine.getSpriteInfoJson())
+
+            "bitnib://sprite/palette" -> {
+                val info = engine.getSpriteInfo()
+                val palObj = JSONObject()
+                    .put("colorMode", info.colorMode)
+                    .put("count", info.paletteHex.size)
+                    .put("colors", JSONArray(info.paletteHex))
+                JSONObject()
+                    .put("uri", uri)
+                    .put("mimeType", "application/json")
+                    .put("text", palObj.toString())
+            }
+
+            "bitnib://sprite/preview.png" -> {
+                val info = engine.getSpriteInfo()
+                val px = engine.getCompositeRgba(info.activeFrame, onionMode = 0)
+                val png = pngEncoder(px, info.width, info.height, 4)
+                val b64 = Base64.getEncoder().encodeToString(png)
+                JSONObject()
+                    .put("uri", uri)
+                    .put("mimeType", "image/png")
+                    .put("blob", b64)
+            }
+
+            "bitnib://server/tools" -> JSONObject()
+                .put("uri", uri)
+                .put("mimeType", "application/json")
+                .put("text", getToolsJson())
+
+            else -> return null
+        }
+        appendLog("resources/read", uri, true)
+        return JSONObject().put("contents", JSONArray().put(contentItem))
+    }
+
+    private fun handlePromptsList(): JSONObject {
+        fun arg(name: String, desc: String, required: Boolean = false) =
+            JSONObject().put("name", name).put("description", desc).put("required", required)
+
+        fun prompt(name: String, desc: String, args: JSONArray) =
+            JSONObject().put("name", name).put("description", desc).put("arguments", args)
+
+        val prompts = JSONArray()
+            .put(
+                prompt(
+                    "walk_cycle",
+                    "Generate a crisp multi-frame pixel-art walk cycle animation using batch_calls and draw_grid.",
+                    JSONArray()
+                        .put(arg("subject", "Character or creature to animate", true))
+                        .put(arg("size", "Canvas size in pixels (e.g. 32)"))
+                        .put(arg("frames", "Number of frames (e.g. 4 or 6)"))
+                )
+            )
+            .put(
+                prompt(
+                    "idle_bounce",
+                    "Create a subtle breathing/squish idle pixel-art animation loop with tags.",
+                    JSONArray()
+                        .put(arg("subject", "Character or prop to animate", true))
+                        .put(arg("size", "Canvas size in pixels (e.g. 32)"))
+                )
+            )
+            .put(
+                prompt(
+                    "seamless_tile",
+                    "Author a seamless wrap-around pixel-art game tile and slice/export it.",
+                    JSONArray()
+                        .put(arg("material", "Tile material (e.g. grass, cobblestone, water)", true))
+                        .put(arg("size", "Tile size in pixels (e.g. 16 or 32)"))
+                )
+            )
+            .put(
+                prompt(
+                    "pixel_icon",
+                    "Design a crisp 16x16 or 32x32 RPG/UI pixel icon with clean shading and 1px outline.",
+                    JSONArray()
+                        .put(arg("subject", "Icon subject (e.g. health potion, iron sword)", true))
+                        .put(arg("size", "Icon size in pixels (e.g. 16 or 32)"))
+                )
+            )
+        return JSONObject().put("prompts", prompts)
+    }
+
+    private fun handlePromptsGet(name: String, args: JSONObject): JSONObject? {
+        val subject = args.optString("subject", "").ifBlank {
+            args.optString("material", "pixel knight")
+        }
+        val size = args.optString("size", "32").ifBlank { "32" }
+        val frames = args.optString("frames", "4").ifBlank { "4" }
+
+        val instructionText = when (name) {
+            "walk_cycle" ->
+                "Create a ${size}x${size} $frames-frame walk cycle of '$subject' in Bitnib. " +
+                    "Use `batch_calls` to execute `new_sprite`, `set_palette` (hue-shifted ramp), `draw_grid` per frame (`add_frame`), `set_frame_duration`, and `add_tag` (`walk`, 0..${frames.toIntOrNull()?.minus(1)?.coerceAtLeast(0) ?: 3}). Verify with `export_gif`."
+
+            "idle_bounce" ->
+                "Create a ${size}x${size} 4-frame idle bounce loop of '$subject' in Bitnib. " +
+                    "Use `batch_calls` so the entire sprite builds in 1 Undo transaction, apply a subtle 1px squash on frame 2, and tag the loop `idle`. Verify with `export_gif`."
+
+            "seamless_tile" ->
+                "Create a seamless ${size}x${size} '$subject' tile in Bitnib with `tiled: true` on `draw_grid` or `dither_gradient` so edges wrap cleanly. Verify seams visually with `render_preview` and export with `export_tileset`."
+
+            "pixel_icon" ->
+                "Create a crisp ${size}x${size} RPG/UI icon of '$subject' using a cohesive 5-8 color hue-shifted palette, clean highlights, and `apply_outline` for silhouette clarity. Export with `export_png`."
+
+            else -> return null
+        }
+
+        appendLog("prompts/get", name, true)
+        val msg = JSONObject()
+            .put("role", "user")
+            .put("content", JSONObject().put("type", "text").put("text", instructionText))
+        return JSONObject()
+            .put("description", "Bitnib workflow template: $name")
+            .put("messages", JSONArray().put(msg))
+    }
+
     private fun successResponse(id: Any, result: JSONObject): String =
         JSONObject()
             .put("jsonrpc", "2.0")
@@ -787,7 +1157,7 @@ class McpProtocol(
     companion object {
         const val PROTOCOL_VERSION = "2025-03-26"
         const val SERVER_NAME = "bitnib-android"
-        const val DEFAULT_SERVER_VERSION = "0.6.0"
+        const val DEFAULT_SERVER_VERSION = "0.7.0"
 
         private fun computeToolsHash(serializedTools: String): String {
             val digest = MessageDigest.getInstance("SHA-256")
@@ -979,7 +1349,9 @@ class McpProtocol(
                 toolDef(
                     "export_sprite_sheet",
                     "Exports all frames packed into a sprite sheet PNG and Aseprite JSON metadata.",
-                    JSONObject().put("columns", prop("integer", "Number of columns (0 = single row)"))
+                    JSONObject()
+                        .put("columns", prop("integer", "Number of columns (0 = single row)"))
+                        .put("scale", prop("integer", "Nearest-neighbor scale factor (1..8, default 1)"))
                 )
             )
             put(
@@ -1291,6 +1663,76 @@ class McpProtocol(
                     "Extracts unique opaque colors from the sprite into its palette (and remaps indices in Indexed mode).",
                     JSONObject().put("maxColors", prop("integer", "Max colors to extract (1..256, default 256)")),
                     emptyList()
+                )
+            )
+            put(
+                toolDef(
+                    "draw_text",
+                    "Draws crisp 5x7 ASCII bitmap pixel text onto the active cel.",
+                    JSONObject()
+                        .put("x", prop("integer", "Top-left X pixel"))
+                        .put("y", prop("integer", "Top-left Y pixel"))
+                        .put("text", prop("string", "ASCII text string (supports newlines)"))
+                        .put("color", prop("string", "Hex color #RRGGBB or #RRGGBBAA"))
+                        .put("scale", prop("integer", "Integer font scale (1..8, default 1)"))
+                        .put("spacing", prop("integer", "Character spacing in pixels (0..8, default 1)")),
+                    listOf("text")
+                )
+            )
+            put(
+                toolDef(
+                    "dither_gradient",
+                    "Fills the active selection (or cel) with a Bayer ordered-dither or smooth gradient between colorA and colorB.",
+                    JSONObject()
+                        .put("colorA", prop("string", "Start hex color #RRGGBB or #RRGGBBAA"))
+                        .put("colorB", prop("string", "End hex color #RRGGBB or #RRGGBBAA"))
+                        .put("direction", prop("string", "'vertical', 'horizontal', 'diagonal', or 'radial'"))
+                        .put("pattern", prop("string", "'bayer2', 'bayer4' (default), or 'smooth'")),
+                    listOf("colorA", "colorB")
+                )
+            )
+            put(
+                toolDef(
+                    "adjust_hsb",
+                    "Adjusts Hue (-180..180 deg), Saturation (-1..1), and Brightness (-1..1) across selection, active cel, or sprite.",
+                    JSONObject()
+                        .put("hueShiftDeg", prop("number", "Hue shift in degrees (-180..180)"))
+                        .put("satDelta", prop("number", "Saturation delta (-1.0..1.0)"))
+                        .put("valDelta", prop("number", "Brightness/Value delta (-1.0..1.0)"))
+                        .put("allFrames", prop("boolean", "Apply to all frames (default false)"))
+                        .put("allLayers", prop("boolean", "Apply to all unlocked layers (default false)"))
+                )
+            )
+            put(
+                toolDef(
+                    "export_tileset",
+                    "Slices the active frame into deduplicated fixed-size tiles and exports tileset PNG + Tiled .tmj JSON.",
+                    JSONObject()
+                        .put("frameIndex", prop("integer", "Frame index (defaults to active frame)"))
+                        .put("tileWidth", prop("integer", "Tile width in pixels (default 16)"))
+                        .put("tileHeight", prop("integer", "Tile height in pixels (default 16)"))
+                        .put("skipEmpty", prop("boolean", "Skip completely transparent tiles (default true)"))
+                        .put("columns", prop("integer", "Tileset atlas columns (0 = auto square)"))
+                        .put("scale", prop("integer", "Nearest-neighbor scale factor (1..8, default 1)"))
+                )
+            )
+            put(
+                toolDef(
+                    "export_png",
+                    "Exports a crisp nearest-neighbor scaled PNG image (base64) of the active or requested frame.",
+                    JSONObject()
+                        .put("frameIndex", prop("integer", "Frame index (defaults to active frame)"))
+                        .put("scale", prop("integer", "Nearest-neighbor scale factor (1..8, default 4)"))
+                )
+            )
+            put(
+                toolDef(
+                    "batch_calls",
+                    "Executes a list of MCP tool calls sequentially inside a single Undo transaction for fast multi-frame creation.",
+                    JSONObject()
+                        .put("calls", prop("array", "Array of objects {name, arguments} (max 64)"))
+                        .put("stopOnError", prop("boolean", "Abort batch on first tool error (default true)")),
+                    listOf("calls")
                 )
             )
             put(toolDef("undo", "Undoes the most recent edit."))

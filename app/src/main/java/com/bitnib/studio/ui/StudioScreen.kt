@@ -59,8 +59,6 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -76,6 +74,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -103,14 +102,16 @@ fun StudioScreen(
     vm: StudioViewModel,
     onOpenAseprite: () -> Unit,
     onSaveAseprite: () -> Unit,
-    onExportPng: () -> Unit,
-    onExportWebp: () -> Unit,
-    onExportGif: () -> Unit,
-    onExportSpriteSheet: () -> Unit,
+    onExportPng: (Int) -> Unit,
+    onExportWebp: (Int) -> Unit,
+    onExportGif: (Int) -> Unit,
+    onExportSpriteSheet: (Int) -> Unit,
     onPickSyncFolder: () -> Unit,
     onPickReferenceImage: () -> Unit,
     onImportPalette: () -> Unit,
     onExportPaletteGpl: () -> Unit,
+    onExportTilesetPng: (Int, Boolean) -> Unit,
+    onExportTiledJson: (Int, Boolean) -> Unit,
     onStartMcp: (Int, String) -> Unit,
     onStopMcp: () -> Unit
 ) {
@@ -125,6 +126,13 @@ fun StudioScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showNewDialog by remember { mutableStateOf(false) }
     var showManualSheet by remember { mutableStateOf(false) }
+    var showBrushLibrarySheet by remember { mutableStateOf(false) }
+    var showTilesetSheet by remember { mutableStateOf(false) }
+    var showPixelTextDialog by remember { mutableStateOf(false) }
+    var showDitherGradientDialog by remember { mutableStateOf(false) }
+    var showAdjustHsbDialog by remember { mutableStateOf(false) }
+    var pendingExportTarget by remember { mutableStateOf<ScaledExportTarget?>(null) }
+    var lastExportScale by remember { mutableIntStateOf(1) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(StudioColors.current) {
@@ -173,21 +181,7 @@ fun StudioScreen(
                 vm = vm,
                 onFitCanvas = { canvasViewRef?.fitCanvas() },
                 onOpenMcp = { showMcpSheet = true },
-                showMenu = showMoreMenu,
-                onToggleMenu = { showMoreMenu = it },
-                onNewSprite = { showMoreMenu = false; showNewDialog = true },
-                onOpenAseprite = { showMoreMenu = false; onOpenAseprite() },
-                onSaveAseprite = { showMoreMenu = false; onSaveAseprite() },
-                onExportPng = { showMoreMenu = false; onExportPng() },
-                onExportWebp = { showMoreMenu = false; onExportWebp() },
-                onExportGif = { showMoreMenu = false; onExportGif() },
-                onExportSpriteSheet = { showMoreMenu = false; onExportSpriteSheet() },
-                onPickSyncFolder = { showMoreMenu = false; onPickSyncFolder() },
-                onOpenProjects = { showMoreMenu = false; showProjectsSheet = true },
-                onPickReferenceImage = { showMoreMenu = false; onPickReferenceImage() },
-                onOpenResize = { showMoreMenu = false; showResizeDialog = true },
-                onOpenThemes = { showMoreMenu = false; showThemeSheet = true },
-                onOpenManual = { showMoreMenu = false; showManualSheet = true }
+                onOpenMenu = { showMoreMenu = true }
             )
 
             // 2. Quick Modifier Strip (Pixel-Perfect, Sym H/V, Tiled, Brush Size, Frames)
@@ -501,6 +495,103 @@ fun StudioScreen(
     if (showManualSheet) {
         ManualSheet(onDismiss = { showManualSheet = false })
     }
+
+    if (showBrushLibrarySheet) {
+        BrushLibrarySheet(vm = vm, onDismiss = { showBrushLibrarySheet = false })
+    }
+
+    if (showTilesetSheet) {
+        TilesetSheet(
+            vm = vm,
+            onExportTilesetPng = onExportTilesetPng,
+            onExportTiledJson = onExportTiledJson,
+            onDismiss = { showTilesetSheet = false }
+        )
+    }
+
+    if (showPixelTextDialog) {
+        PixelTextDialog(
+            initialX = vm.hoverX,
+            initialY = vm.hoverY,
+            onDrawText = { txt, px, py, scale, spacing ->
+                showPixelTextDialog = false
+                vm.drawText(px, py, txt, scale, spacing)
+            },
+            onDismiss = { showPixelTextDialog = false }
+        )
+    }
+
+    if (showDitherGradientDialog) {
+        DitherGradientDialog(
+            colorAArgb = vm.canvasConfig.colorArgb,
+            paletteHex = vm.spriteInfo.paletteHex,
+            selectionActive = vm.selection.active,
+            onApply = { colorB, dir, pat ->
+                showDitherGradientDialog = false
+                vm.ditherGradient(colorB, dir, pat)
+            },
+            onDismiss = { showDitherGradientDialog = false }
+        )
+    }
+
+    if (showAdjustHsbDialog) {
+        AdjustHsbDialog(
+            selectionActive = vm.selection.active,
+            onApply = { h, s, v, allF, allL ->
+                showAdjustHsbDialog = false
+                vm.adjustHsb(h, s, v, allF, allL)
+            },
+            onDismiss = { showAdjustHsbDialog = false }
+        )
+    }
+
+    if (showMoreMenu) {
+        StudioMenuSheet(
+            onNewSprite = { showNewDialog = true },
+            onOpenProjects = { showProjectsSheet = true },
+            onOpenAseprite = onOpenAseprite,
+            onSaveAseprite = onSaveAseprite,
+            onPickSyncFolder = onPickSyncFolder,
+            onExportPng = { pendingExportTarget = ScaledExportTarget.PNG },
+            onExportWebp = { pendingExportTarget = ScaledExportTarget.WEBP },
+            onExportGif = { pendingExportTarget = ScaledExportTarget.GIF },
+            onExportSpriteSheet = { pendingExportTarget = ScaledExportTarget.SPRITE_SHEET },
+            onOpenResize = { showResizeDialog = true },
+            onTrimCanvas = { vm.trimCanvas() },
+            onOpenPixelText = { showPixelTextDialog = true },
+            onOpenDitherGradient = { showDitherGradientDialog = true },
+            onOpenAdjustHsb = { showAdjustHsbDialog = true },
+            onApplyOutline = { vm.applyOutline(false) },
+            onRotSprite45 = { vm.rotSprite45() },
+            onOpenBrushLibrary = { showBrushLibrarySheet = true },
+            onOpenTileset = { showTilesetSheet = true },
+            onPickReferenceImage = onPickReferenceImage,
+            onOpenThemes = { showThemeSheet = true },
+            onOpenManual = { showManualSheet = true },
+            onDismiss = { showMoreMenu = false }
+        )
+    }
+
+    pendingExportTarget?.let { target ->
+        ExportScaleDialog(
+            target = target,
+            curW = vm.spriteInfo.width,
+            curH = vm.spriteInfo.height,
+            frameCount = vm.spriteInfo.frameCount,
+            initialScale = lastExportScale,
+            onExport = { scale ->
+                pendingExportTarget = null
+                lastExportScale = scale
+                when (target) {
+                    ScaledExportTarget.PNG -> onExportPng(scale)
+                    ScaledExportTarget.WEBP -> onExportWebp(scale)
+                    ScaledExportTarget.GIF -> onExportGif(scale)
+                    ScaledExportTarget.SPRITE_SHEET -> onExportSpriteSheet(scale)
+                }
+            },
+            onDismiss = { pendingExportTarget = null }
+        )
+    }
 }
 
 @Composable
@@ -508,21 +599,7 @@ private fun TopStudioBar(
     vm: StudioViewModel,
     onFitCanvas: () -> Unit,
     onOpenMcp: () -> Unit,
-    showMenu: Boolean,
-    onToggleMenu: (Boolean) -> Unit,
-    onNewSprite: () -> Unit,
-    onOpenAseprite: () -> Unit,
-    onSaveAseprite: () -> Unit,
-    onExportPng: () -> Unit,
-    onExportWebp: () -> Unit,
-    onExportGif: () -> Unit,
-    onExportSpriteSheet: () -> Unit,
-    onPickSyncFolder: () -> Unit,
-    onOpenProjects: () -> Unit,
-    onPickReferenceImage: () -> Unit,
-    onOpenResize: () -> Unit,
-    onOpenThemes: () -> Unit,
-    onOpenManual: () -> Unit
+    onOpenMenu: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -618,41 +695,8 @@ private fun TopStudioBar(
             )
         }
 
-        Box {
-            IconButton(onClick = { onToggleMenu(true) }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = StudioColors.TextPrimary)
-            }
-            DropdownMenu(
-                expanded = showMenu,
-                onDismissRequest = { onToggleMenu(false) },
-                modifier = Modifier.background(StudioColors.PanelElevated)
-            ) {
-                DropdownMenuItem(text = { Text("New Sprite", color = StudioColors.TextPrimary) }, onClick = onNewSprite)
-                DropdownMenuItem(text = { Text("Projects & Autosave", color = StudioColors.TextPrimary) }, onClick = onOpenProjects)
-                DropdownMenuItem(text = { Text("App Theme (${StudioThemes.all.size})", color = StudioColors.TextPrimary) }, onClick = onOpenThemes)
-                DropdownMenuItem(text = { Text("Reference Image (Trace)", color = StudioColors.TextPrimary) }, onClick = onPickReferenceImage)
-                DropdownMenuItem(text = { Text("Resize / 2× EPX Upscale", color = StudioColors.TextPrimary) }, onClick = onOpenResize)
-                DropdownMenuItem(text = { Text("Open .aseprite", color = StudioColors.TextPrimary) }, onClick = onOpenAseprite)
-                DropdownMenuItem(text = { Text("Save .aseprite", color = StudioColors.TextPrimary) }, onClick = onSaveAseprite)
-                DropdownMenuItem(text = { Text("Export PNG", color = StudioColors.TextPrimary) }, onClick = onExportPng)
-                DropdownMenuItem(text = { Text("Export WebP", color = StudioColors.TextPrimary) }, onClick = onExportWebp)
-                DropdownMenuItem(text = { Text("Export Animated GIF", color = StudioColors.TextPrimary) }, onClick = onExportGif)
-                DropdownMenuItem(text = { Text("Export Sprite Sheet + JSON", color = StudioColors.TextPrimary) }, onClick = onExportSpriteSheet)
-                DropdownMenuItem(
-                    text = { Text("Apply 1px Outline", color = StudioColors.TextPrimary) },
-                    onClick = { onToggleMenu(false); vm.applyOutline(false) }
-                )
-                DropdownMenuItem(
-                    text = { Text("RotSprite Rotate 45°", color = StudioColors.TextPrimary) },
-                    onClick = { onToggleMenu(false); vm.rotSprite45() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Trim Transparent Borders", color = StudioColors.TextPrimary) },
-                    onClick = { onToggleMenu(false); vm.trimCanvas() }
-                )
-                DropdownMenuItem(text = { Text("Set Shared Sync Folder", color = StudioColors.TextPrimary) }, onClick = onPickSyncFolder)
-                DropdownMenuItem(text = { Text("User Manual & Guide", color = StudioColors.AccentMcp) }, onClick = onOpenManual)
-            }
+        IconButton(onClick = onOpenMenu, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = StudioColors.TextPrimary)
         }
     }
 }
@@ -673,7 +717,12 @@ private fun ModifierStrip(vm: StudioViewModel) {
         QuickTogglePill("SymH", cfg.symmetryH) { vm.toggleSymmetryH() }
         QuickTogglePill("SymV", cfg.symmetryV) { vm.toggleSymmetryV() }
         QuickTogglePill("Tile", cfg.tiled) { vm.toggleTiled() }
+        QuickTogglePill("3×3", cfg.tilePreview3x3) { vm.toggleTilePreview3x3() }
         QuickTogglePill("Grid", cfg.showGrid) { vm.toggleGrid() }
+        QuickTogglePill(
+            if (cfg.tileGridSize > 0) "TGrid:${cfg.tileGridSize}" else "TGrid:Off",
+            cfg.tileGridSize > 0
+        ) { vm.cycleTileGridSize() }
         QuickTogglePill("Frames", vm.showTopFrameStrip) { vm.toggleTopFrameStrip() }
         if (cfg.virtualCursor) {
             QuickTogglePill(

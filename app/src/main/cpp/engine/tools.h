@@ -31,6 +31,8 @@ public:
 
     void clear();
     void pushSnapshot(const SpriteDocument& doc);
+    void beginTransaction();
+    void endTransaction();
     bool undo(SpriteDocument& doc);
     bool redo(SpriteDocument& doc);
     bool canUndo() const { return !undoStack_.empty(); }
@@ -58,6 +60,8 @@ private:
     std::deque<Snapshot> undoStack_;
     std::deque<Snapshot> redoStack_;
     size_t totalBytes_ = 0;
+    int transactionDepth_ = 0;
+    bool transactionPushed_ = false;
 };
 
 struct StrokeSession {
@@ -285,5 +289,32 @@ bool copyCelToCmd(SpriteDocument& doc,
 
 // Phase 4: Palette extraction from sprite
 int extractPaletteFromSpriteCmd(SpriteDocument& doc, UndoManager& undo, int maxColors = 256);
+
+// Option 1 Power Tools: Pixel Text, Dither Gradient Fill, and HSB Adjustment
+int drawTextCmd(SpriteDocument& doc,
+                UndoManager& undo,
+                int x,
+                int y,
+                const std::string& text,
+                uint32_t abgrColor,
+                int scale = 1,
+                int spacing = 1);
+
+bool ditherGradientCmd(SpriteDocument& doc,
+                       UndoManager& undo,
+                       const SelectionRect& sel,
+                       uint32_t colorA,
+                       uint32_t colorB,
+                       int direction,
+                       int pattern);
+
+int adjustHsbCmd(SpriteDocument& doc,
+                 UndoManager& undo,
+                 const SelectionRect& sel,
+                 float hueShiftDeg,
+                 float satDelta,
+                 float valDelta,
+                 bool allFrames,
+                 bool allLayers);
 
 } // namespace pf

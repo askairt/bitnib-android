@@ -172,6 +172,28 @@ class McpProtocolTest {
             extractedMaxColors = maxColors
             return 12
         }
+        var lastText: String? = null
+        var lastDitherPat = -1
+        var lastHueShift = 0f
+        var txnBegins = 0
+        var txnEnds = 0
+
+        override fun beginTransaction() { txnBegins++ }
+        override fun endTransaction() { txnEnds++ }
+
+        override fun drawText(x: Int, y: Int, text: String, argbColor: Int, scale: Int, spacing: Int): Int {
+            lastText = text
+            drawCalls += text.length
+            return 24
+        }
+        override fun ditherGradient(argbA: Int, argbB: Int, direction: Int, pattern: Int): Boolean {
+            lastDitherPat = pattern
+            return true
+        }
+        override fun adjustHsb(hueShiftDeg: Float, satDelta: Float, valDelta: Float, allFrames: Boolean, allLayers: Boolean): Int {
+            lastHueShift = hueShiftDeg
+            return 42
+        }
 
         var clearCelCalls = 0
         var lastResizeAnchor: Pair<Int, Int>? = null
@@ -271,12 +293,18 @@ class McpProtocolTest {
             "set_layer_collapsed",
             "move_frame",
             "copy_cel",
-            "extract_palette_from_sprite"
+            "extract_palette_from_sprite",
+            "draw_text",
+            "dither_gradient",
+            "adjust_hsb",
+            "export_tileset",
+            "export_png",
+            "batch_calls"
         )
         expectedNewTools.forEach { toolName ->
             assertTrue("Missing tool $toolName", names.contains(toolName))
         }
-        assertEquals(50, names.size)
+        assertEquals(56, names.size)
     }
 
     @Test
@@ -474,5 +502,118 @@ class McpProtocolTest {
         assertEquals(toolsArray.length(), toolsJson.getInt("toolCount"))
         assertEquals(hash, toolsJson.getString("toolsHash"))
         assertEquals(toolsArray.length(), toolsJson.getJSONArray("tools").length())
+    }
+
+    @Test
+    fun option1_power_tools_draw_text_dither_gradient_and_adjust_hsb() {
+        val target = FakeSpriteTarget()
+        val proto = createProtocol(target)
+
+        val textReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"draw_text","arguments":{"x":2,"y":3,"text":"HI","color":"#FF6B4AFF","scale":2}}}"""
+        )!!
+        assertFalse(JSONObject(textReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals("HI", target.lastText)
+
+        val gradReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"dither_gradient","arguments":{"colorA":"#FF0000FF","colorB":"#0000FFFF","direction":"diagonal","pattern":"bayer2"}}}"""
+        )!!
+        assertFalse(JSONObject(gradReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(0, target.lastDitherPat)
+
+        val hsbReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"adjust_hsb","arguments":{"hueShiftDeg":45.0,"satDelta":0.2,"valDelta":-0.1,"allFrames":true}}}"""
+        )!!
+        assertFalse(JSONObject(hsbReply).getJSONObject("result").getBoolean("isError"))
+        assertEquals(45.0f, target.lastHueShift, 0.01f)
+
+        val tilesetReply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"export_tileset","arguments":{"tileWidth":8,"tileHeight":8,"scale":2}}}"""
+        )!!
+        val tilesetRes = JSONObject(tilesetReply).getJSONObject("result")
+        assertFalse(tilesetRes.getBoolean("isError"))
+        val tsContent = tilesetRes.getJSONArray("content")
+        assertEquals("image", tsContent.getJSONObject(0).getString("type"))
+        val tmj = JSONObject(tsContent.getJSONObject(1).getString("text"))
+        assertEquals("orthogonal", tmj.getString("orientation"))
+        assertEquals(16, tmj.getInt("tilewidth"))
+    }
+
+    @Test
+    fun mcp_v2_batch_calls_resources_prompts_and_export_png() {
+        val target = FakeSpriteTarget()
+        val proto = createProtocol(target)
+
+        // Capabilities advertise tools, resources, prompts
+        val initRes = JSONObject(proto.handleJsonRpc("""{"jsonrpc":"2.0","id":40,"method":"initialize"}""")!!)
+            .getJSONObject("result")
+        val caps = initRes.getJSONObject("capabilities")
+        assertTrue(caps.has("resources"))
+        assertTrue(caps.has("prompts"))
+
+        // export_png returns base64 image + scale summary
+        val pngRes = JSONObject(
+            proto.handleJsonRpc("""{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"export_png","arguments":{"scale":4}}}""")!!
+        ).getJSONObject("result")
+        assertFalse(pngRes.getBoolean("isError"))
+        assertEquals("image", pngRes.getJSONArray("content").getJSONObject(0).getString("type"))
+
+        // batch_calls wraps execution in 1 transaction and blocks nested batch_calls
+        val batchRes = JSONObject(
+            proto.handleJsonRpc(
+                """{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"batch_calls","arguments":{"calls":[{"name":"draw_text","arguments":{"x":0,"y":0,"text":"A"}},{"name":"adjust_hsb","arguments":{"hueShiftDeg":15}}]}}}"""
+            )!!
+        ).getJSONObject("result")
+        assertFalse(batchRes.getBoolean("isError"))
+        assertEquals(1, target.txnBegins)
+        assertEquals(1, target.txnEnds)
+        val batchJson = JSONObject(batchRes.getJSONArray("content").getJSONObject(0).getString("text"))
+        assertTrue(batchJson.getBoolean("ok"))
+        assertEquals(2, batchJson.getInt("executed"))
+
+        val nestedRes = JSONObject(
+            proto.handleJsonRpc(
+                """{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"batch_calls","arguments":{"calls":[{"name":"batch_calls","arguments":{"calls":[]}}]}}}"""
+            )!!
+        ).getJSONObject("result")
+        assertTrue(nestedRes.getBoolean("isError"))
+        assertEquals(2, target.txnBegins)
+        assertEquals(2, target.txnEnds)
+
+        // resources/list & resources/read
+        val resList = JSONObject(proto.handleJsonRpc("""{"jsonrpc":"2.0","id":44,"method":"resources/list"}""")!!)
+            .getJSONObject("result").getJSONArray("resources")
+        assertEquals(4, resList.length())
+
+        val infoRes = JSONObject(
+            proto.handleJsonRpc("""{"jsonrpc":"2.0","id":45,"method":"resources/read","params":{"uri":"bitnib://sprite/info"}}""")!!
+        ).getJSONObject("result").getJSONArray("contents").getJSONObject(0)
+        assertTrue(infoRes.getString("text").contains("width"))
+
+        val previewRes = JSONObject(
+            proto.handleJsonRpc("""{"jsonrpc":"2.0","id":46,"method":"resources/read","params":{"uri":"bitnib://sprite/preview.png"}}""")!!
+        ).getJSONObject("result").getJSONArray("contents").getJSONObject(0)
+        assertEquals("image/png", previewRes.getString("mimeType"))
+        assertTrue(previewRes.getString("blob").isNotBlank())
+
+        val badRes = JSONObject(
+            proto.handleJsonRpc("""{"jsonrpc":"2.0","id":47,"method":"resources/read","params":{"uri":"bitnib://missing"}}""")!!
+        )
+        assertTrue(badRes.has("error"))
+
+        // prompts/list & prompts/get
+        val promptsList = JSONObject(proto.handleJsonRpc("""{"jsonrpc":"2.0","id":48,"method":"prompts/list"}""")!!)
+            .getJSONObject("result").getJSONArray("prompts")
+        assertEquals(4, promptsList.length())
+
+        val walkPrompt = JSONObject(
+            proto.handleJsonRpc("""{"jsonrpc":"2.0","id":49,"method":"prompts/get","params":{"name":"walk_cycle","arguments":{"subject":"slime","size":"32","frames":"4"}}}""")!!
+        ).getJSONObject("result").getJSONArray("messages").getJSONObject(0)
+        assertTrue(walkPrompt.getJSONObject("content").getString("text").contains("slime"))
+
+        val badPrompt = JSONObject(
+            proto.handleJsonRpc("""{"jsonrpc":"2.0","id":50,"method":"prompts/get","params":{"name":"missing"}}""")!!
+        )
+        assertTrue(badPrompt.has("error"))
     }
 }

@@ -18,8 +18,11 @@ import com.bitnib.studio.mcp.McpBridgeService
 import com.bitnib.studio.mcp.McpBridgeState
 import com.bitnib.studio.mcp.McpLogEntry
 import com.bitnib.studio.storage.AutosaveManager
+import com.bitnib.studio.storage.BrushLibrary
 import com.bitnib.studio.storage.PaletteCodec
+import com.bitnib.studio.storage.SavedBrush
 import com.bitnib.studio.storage.SavedPalette
+import com.bitnib.studio.storage.SlicedTile
 import com.bitnib.studio.storage.StorageExporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +96,9 @@ class StudioViewModel {
     var customPalettes by mutableStateOf<List<SavedPalette>>(emptyList())
         private set
 
+    var savedBrushes by mutableStateOf<List<SavedBrush>>(emptyList())
+        private set
+
     var syncTreeUri by mutableStateOf<Uri?>(null)
         private set
 
@@ -124,6 +130,7 @@ class StudioViewModel {
         val appCtx = context.applicationContext
         appContext = appCtx
         customPalettes = PaletteCodec.loadCustomPalettes(appCtx)
+        savedBrushes = BrushLibrary.list(appCtx)
         AutosaveManager.restoreAutosaveIfPresent(appCtx, NativeEngine)
         refreshSpriteState()
         autosaveJob = scope.launch(Dispatchers.IO) {
@@ -216,6 +223,30 @@ class StudioViewModel {
 
     fun toggleGrid() {
         canvasConfig = canvasConfig.copy(showGrid = !canvasConfig.showGrid)
+    }
+
+    fun toggleTilePreview3x3() {
+        val next = !canvasConfig.tilePreview3x3
+        canvasConfig = canvasConfig.copy(tilePreview3x3 = next)
+        statusMessage = if (next) "Seamless 3×3 Preview: On" else "Seamless 3×3 Preview: Off"
+    }
+
+    fun cycleTileGridSize() {
+        val next = when (canvasConfig.tileGridSize) {
+            0 -> 8
+            8 -> 16
+            16 -> 32
+            else -> 0
+        }
+        canvasConfig = canvasConfig.copy(tileGridSize = next)
+        statusMessage = if (next > 0) "Tile Grid: ${next}×${next}" else "Tile Grid: Off"
+    }
+
+    fun equipSlicedTile(tile: SlicedTile) {
+        NativeEngine.setClipboardArgb(tile.width, tile.height, tile.argbPixels)
+        hasClipboard = NativeEngine.hasClipboard()
+        selectTool(CanvasTool.STAMP)
+        statusMessage = "Equipped Tile #${tile.id} (${tile.width}×${tile.height}) as Stamp"
     }
 
     fun toggleFloatingPreview() {
@@ -662,6 +693,59 @@ class StudioViewModel {
                 statusMessage = "Folder sync failed: ${e.message}"
             }
         }
+    }
+
+    fun drawText(x: Int, y: Int, text: String, scale: Int, spacing: Int) {
+        val pxCount = NativeEngine.drawText(x, y, text, canvasConfig.colorArgb, scale, spacing)
+        if (pxCount > 0) {
+            statusMessage = "Stamped pixel text ($pxCount px)"
+        }
+    }
+
+    fun ditherGradient(colorBArgb: Int, direction: Int, pattern: Int) {
+        if (NativeEngine.ditherGradient(canvasConfig.colorArgb, colorBArgb, direction, pattern)) {
+            statusMessage = "Applied dither gradient"
+        }
+    }
+
+    fun adjustHsb(hueShiftDeg: Float, satDelta: Float, valDelta: Float, allFrames: Boolean, allLayers: Boolean) {
+        val touched = NativeEngine.adjustHsb(hueShiftDeg, satDelta, valDelta, allFrames, allLayers)
+        statusMessage = if (touched > 0) "Adjusted $touched pixels" else "No pixels changed"
+    }
+
+    fun refreshSavedBrushes(context: Context) {
+        savedBrushes = BrushLibrary.list(context)
+    }
+
+    fun saveCurrentAsBrush(context: Context, name: String) {
+        if (selection.active) {
+            NativeEngine.copySelection()
+        }
+        val clip = NativeEngine.getClipboardArgb()
+        if (clip == null) {
+            statusMessage = "Select or copy pixels first"
+            return
+        }
+        val saved = BrushLibrary.saveBrush(context, name, clip.width, clip.height, clip.argbPixels)
+        if (saved != null) {
+            savedBrushes = BrushLibrary.list(context)
+            statusMessage = "Saved brush '${saved.name}' (${saved.width}×${saved.height})"
+        }
+    }
+
+    fun equipSavedBrush(context: Context, brush: SavedBrush) {
+        val img = BrushLibrary.loadBrushPixels(context, brush)
+        if (img != null) {
+            NativeEngine.setClipboardArgb(img.width, img.height, img.argbPixels)
+            hasClipboard = NativeEngine.hasClipboard()
+            selectTool(CanvasTool.STAMP)
+            statusMessage = "Brush '${brush.name}' equipped (Stamp)"
+        }
+    }
+
+    fun deleteSavedBrush(context: Context, id: String) {
+        BrushLibrary.deleteBrush(context, id)
+        savedBrushes = BrushLibrary.list(context)
     }
 }
 

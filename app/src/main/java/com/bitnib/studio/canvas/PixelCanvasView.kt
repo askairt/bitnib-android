@@ -44,6 +44,8 @@ data class CanvasConfig(
     val virtualCursor: Boolean = true,
     val onionMode: Int = 0, // 0 = off, 1 = prev ghost frame, 2 = prev + next
     val showGrid: Boolean = true,
+    val tilePreview3x3: Boolean = false,
+    val tileGridSize: Int = 0, // 0 = off, 8, 16, 32
     val refOpacity: Float = 0.4f,
     val refVisible: Boolean = true,
     val bgArgb: Int = 0xFF0E1014.toInt()
@@ -773,21 +775,67 @@ class PixelCanvasView(
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, refTextureId)
             GLES20.glUniform1i(GLES20.glGetUniformLocation(quadProgram, "uRefTex"), 1)
             val refAlpha = if (hasRefImage && config.refVisible) config.refOpacity else 0f
-            GLES20.glUniform1f(GLES20.glGetUniformLocation(quadProgram, "uRefAlpha"), refAlpha)
+            val uPosLoc = posLoc
+            val uUvLoc = uvLoc
+            val uRefAlphaLoc = GLES20.glGetUniformLocation(quadProgram, "uRefAlpha")
+            val uQuadAlphaLoc = GLES20.glGetUniformLocation(quadProgram, "uQuadAlpha")
             GLES20.glUniform1f(
                 GLES20.glGetUniformLocation(quadProgram, "uLightTheme"),
                 if (isLightTheme) 1f else 0f
             )
-
             GLES20.glUniform2f(
                 GLES20.glGetUniformLocation(quadProgram, "uSize"),
                 spriteW.toFloat(),
                 spriteH.toFloat()
             )
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
 
-            // Canvas border
-            drawRectOutline(x0, y0, x1, y1, 0.25f, 0.29f, 0.36f, 1f)
+            fun drawSpriteQuad(sx0: Float, sy0: Float, sx1: Float, sy1: Float, rAlpha: Float, qAlpha: Float) {
+                val qx0 = toNdcX(sx0)
+                val qy0 = toNdcY(sy0)
+                val qx1 = toNdcX(sx1)
+                val qy1 = toNdcY(sy1)
+                quadVerts.clear()
+                quadVerts.put(
+                    floatArrayOf(
+                        qx0, qy0, 0f, 0f,
+                        qx1, qy0, 1f, 0f,
+                        qx0, qy1, 0f, 1f,
+                        qx1, qy1, 1f, 1f
+                    )
+                )
+                quadVerts.flip()
+                GLES20.glUseProgram(quadProgram)
+                quadVerts.position(0)
+                GLES20.glVertexAttribPointer(uPosLoc, 2, GLES20.GL_FLOAT, false, 16, quadVerts)
+                GLES20.glEnableVertexAttribArray(uPosLoc)
+                quadVerts.position(2)
+                GLES20.glVertexAttribPointer(uUvLoc, 2, GLES20.GL_FLOAT, false, 16, quadVerts)
+                GLES20.glEnableVertexAttribArray(uUvLoc)
+                GLES20.glUniform1f(uRefAlphaLoc, rAlpha)
+                GLES20.glUniform1f(uQuadAlphaLoc, qAlpha)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            }
+
+            if (config.tilePreview3x3) {
+                for (oy in -1..1) {
+                    for (ox in -1..1) {
+                        if (ox == 0 && oy == 0) continue
+                        val oxW = (ox * spriteW).toFloat()
+                        val oyH = (oy * spriteH).toFloat()
+                        drawSpriteQuad(oxW, oyH, oxW + spriteW, oyH + spriteH, 0f, 0.72f)
+                    }
+                }
+            }
+
+            // Active center sprite quad
+            drawSpriteQuad(0f, 0f, spriteW.toFloat(), spriteH.toFloat(), refAlpha, 1.0f)
+
+            // Canvas border (cyan accent when 3x3 seamless wrap is active)
+            if (config.tilePreview3x3) {
+                drawRectOutline(x0, y0, x1, y1, 0.22f, 0.74f, 0.97f, 0.85f)
+            } else {
+                drawRectOutline(x0, y0, x1, y1, 0.25f, 0.29f, 0.36f, 1f)
+            }
 
             // Pixel grid when zoomed >= 8x
             if (config.showGrid && pixelsPerSpritePx >= 8f && spriteW <= 128 && spriteH <= 128) {
@@ -800,6 +848,23 @@ class PixelCanvasView(
                 for (gy in 1 until spriteH) {
                     val ny = toNdcY(gy.toFloat())
                     drawLine(x0, ny, x1, ny, gr, gr, gr, ga)
+                }
+            }
+
+            // Major Tile Grid overlay (8x8 / 16x16 / 32x32)
+            val tg = config.tileGridSize
+            if (tg > 0) {
+                var gx = tg
+                while (gx < spriteW) {
+                    val nx = toNdcX(gx.toFloat())
+                    drawLine(nx, y0, nx, y1, 0.22f, 0.74f, 0.97f, 0.48f)
+                    gx += tg
+                }
+                var gy = tg
+                while (gy < spriteH) {
+                    val ny = toNdcY(gy.toFloat())
+                    drawLine(x0, ny, x1, ny, 0.22f, 0.74f, 0.97f, 0.48f)
+                    gy += tg
                 }
             }
 
@@ -990,6 +1055,7 @@ class PixelCanvasView(
             uniform sampler2D uTex;
             uniform sampler2D uRefTex;
             uniform float uRefAlpha;
+            uniform float uQuadAlpha;
             uniform float uLightTheme;
             uniform vec2 uSize;
             void main() {
@@ -1004,7 +1070,7 @@ class PixelCanvasView(
                     vec4 rf = texture2D(uRefTex, vUv);
                     col = mix(col, rf.rgb, rf.a * uRefAlpha);
                 }
-                gl_FragColor = vec4(col, 1.0);
+                gl_FragColor = vec4(col, uQuadAlpha);
             }
         """
 

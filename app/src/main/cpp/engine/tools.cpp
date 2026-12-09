@@ -51,6 +51,24 @@ void UndoManager::clear() {
     undoStack_.clear();
     redoStack_.clear();
     totalBytes_ = 0;
+    transactionDepth_ = 0;
+    transactionPushed_ = false;
+}
+
+void UndoManager::beginTransaction() {
+    if (transactionDepth_ == 0) {
+        transactionPushed_ = false;
+    }
+    ++transactionDepth_;
+}
+
+void UndoManager::endTransaction() {
+    if (transactionDepth_ > 0) {
+        --transactionDepth_;
+        if (transactionDepth_ == 0) {
+            transactionPushed_ = false;
+        }
+    }
 }
 
 void UndoManager::trimToBudget() {
@@ -67,6 +85,10 @@ void UndoManager::trimToBudget() {
 }
 
 void UndoManager::pushSnapshot(const SpriteDocument& doc) {
+    if (transactionDepth_ > 0) {
+        if (transactionPushed_) return;
+        transactionPushed_ = true;
+    }
     for (const auto& r : redoStack_) {
         totalBytes_ -= r.bytes;
     }
@@ -2128,6 +2150,339 @@ int extractPaletteFromSpriteCmd(SpriteDocument& doc, UndoManager& undo, int maxC
         }
         return static_cast<int>(doc.palette.size());
     }
+}
+
+namespace {
+
+// 5x7 monochrome bitmap font for ASCII 0x20 (' ') .. 0x7E ('~')
+static const uint8_t kFont5x7[95][7] = {
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // ' '
+    {0x04,0x04,0x04,0x04,0x00,0x00,0x04}, // '!'
+    {0x0A,0x0A,0x0A,0x00,0x00,0x00,0x00}, // '"'
+    {0x0A,0x0A,0x1F,0x0A,0x1F,0x0A,0x0A}, // '#'
+    {0x04,0x0F,0x14,0x0E,0x05,0x1E,0x04}, // '$'
+    {0x18,0x19,0x02,0x04,0x08,0x13,0x03}, // '%'
+    {0x0C,0x12,0x14,0x08,0x15,0x12,0x0D}, // '&'
+    {0x0C,0x04,0x08,0x00,0x00,0x00,0x00}, // '''
+    {0x02,0x04,0x08,0x08,0x08,0x04,0x02}, // '('
+    {0x08,0x04,0x02,0x02,0x02,0x04,0x08}, // ')'
+    {0x00,0x04,0x15,0x0E,0x15,0x04,0x00}, // '*'
+    {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}, // '+'
+    {0x00,0x00,0x00,0x00,0x0C,0x04,0x08}, // ','
+    {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}, // '-'
+    {0x00,0x00,0x00,0x00,0x00,0x0C,0x0C}, // '.'
+    {0x00,0x01,0x02,0x04,0x08,0x10,0x00}, // '/'
+    {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, // '0'
+    {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, // '1'
+    {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F}, // '2'
+    {0x1F,0x02,0x04,0x02,0x01,0x11,0x0E}, // '3'
+    {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, // '4'
+    {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}, // '5'
+    {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, // '6'
+    {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, // '7'
+    {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, // '8'
+    {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}, // '9'
+    {0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00}, // ':'
+    {0x00,0x0C,0x0C,0x00,0x0C,0x04,0x08}, // ';'
+    {0x02,0x04,0x08,0x10,0x08,0x04,0x02}, // '<'
+    {0x00,0x00,0x1F,0x00,0x1F,0x00,0x00}, // '='
+    {0x08,0x04,0x02,0x01,0x02,0x04,0x08}, // '>'
+    {0x0E,0x11,0x01,0x02,0x04,0x00,0x04}, // '?'
+    {0x0E,0x11,0x01,0x0D,0x15,0x15,0x0E}, // '@'
+    {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, // 'A'
+    {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}, // 'B'
+    {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, // 'C'
+    {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C}, // 'D'
+    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, // 'E'
+    {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, // 'F'
+    {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, // 'G'
+    {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}, // 'H'
+    {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, // 'I'
+    {0x07,0x02,0x02,0x02,0x02,0x12,0x0C}, // 'J'
+    {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, // 'K'
+    {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, // 'L'
+    {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, // 'M'
+    {0x11,0x11,0x19,0x15,0x13,0x11,0x11}, // 'N'
+    {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, // 'O'
+    {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}, // 'P'
+    {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, // 'Q'
+    {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, // 'R'
+    {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, // 'S'
+    {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}, // 'T'
+    {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, // 'U'
+    {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}, // 'V'
+    {0x11,0x11,0x11,0x15,0x15,0x15,0x0A}, // 'W'
+    {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}, // 'X'
+    {0x11,0x11,0x11,0x0A,0x04,0x04,0x04}, // 'Y'
+    {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}, // 'Z'
+    {0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}, // '['
+    {0x00,0x10,0x08,0x04,0x02,0x01,0x00}, // '\'
+    {0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}, // ']'
+    {0x04,0x0A,0x11,0x00,0x00,0x00,0x00}, // '^'
+    {0x00,0x00,0x00,0x00,0x00,0x00,0x1F}, // '_'
+    {0x08,0x04,0x02,0x00,0x00,0x00,0x00}, // '`'
+    {0x00,0x00,0x0E,0x01,0x0F,0x11,0x0F}, // 'a'
+    {0x10,0x10,0x16,0x19,0x11,0x11,0x1E}, // 'b'
+    {0x00,0x00,0x0E,0x10,0x10,0x11,0x0E}, // 'c'
+    {0x01,0x01,0x0D,0x13,0x11,0x11,0x0F}, // 'd'
+    {0x00,0x00,0x0E,0x11,0x1F,0x10,0x0E}, // 'e'
+    {0x06,0x09,0x08,0x1C,0x08,0x08,0x08}, // 'f'
+    {0x00,0x0F,0x11,0x11,0x0F,0x01,0x0E}, // 'g'
+    {0x10,0x10,0x16,0x19,0x11,0x11,0x11}, // 'h'
+    {0x04,0x00,0x0C,0x04,0x04,0x04,0x0E}, // 'i'
+    {0x02,0x00,0x06,0x02,0x02,0x12,0x0C}, // 'j'
+    {0x10,0x10,0x12,0x14,0x18,0x14,0x12}, // 'k'
+    {0x0C,0x04,0x04,0x04,0x04,0x04,0x0E}, // 'l'
+    {0x00,0x00,0x1A,0x15,0x15,0x11,0x11}, // 'm'
+    {0x00,0x00,0x16,0x19,0x11,0x11,0x11}, // 'n'
+    {0x00,0x00,0x0E,0x11,0x11,0x11,0x0E}, // 'o'
+    {0x00,0x00,0x1E,0x11,0x1E,0x10,0x10}, // 'p'
+    {0x00,0x00,0x0D,0x13,0x0F,0x01,0x01}, // 'q'
+    {0x00,0x00,0x16,0x19,0x10,0x10,0x10}, // 'r'
+    {0x00,0x00,0x0E,0x10,0x0E,0x01,0x1E}, // 's'
+    {0x08,0x08,0x1C,0x08,0x08,0x09,0x06}, // 't'
+    {0x00,0x00,0x11,0x11,0x11,0x13,0x0D}, // 'u'
+    {0x00,0x00,0x11,0x11,0x11,0x0A,0x04}, // 'v'
+    {0x00,0x00,0x11,0x11,0x15,0x15,0x0A}, // 'w'
+    {0x00,0x00,0x11,0x0A,0x04,0x0A,0x11}, // 'x'
+    {0x00,0x00,0x11,0x11,0x0F,0x01,0x0E}, // 'y'
+    {0x00,0x00,0x1F,0x02,0x04,0x08,0x1F}, // 'z'
+    {0x02,0x04,0x04,0x08,0x04,0x04,0x02}, // '{'
+    {0x04,0x04,0x04,0x04,0x04,0x04,0x04}, // '|'
+    {0x08,0x04,0x04,0x02,0x04,0x04,0x08}, // '}'
+    {0x00,0x00,0x08,0x15,0x02,0x00,0x00}  // '~'
+};
+
+uint32_t shiftPixelHsb(uint32_t abgr, float hueShiftDeg, float satDelta, float valDelta) {
+    uint8_t a = rgbaA(abgr);
+    if (a == 0) return abgr;
+    float r = rgbaR(abgr) / 255.0f;
+    float g = rgbaG(abgr) / 255.0f;
+    float b = rgbaB(abgr) / 255.0f;
+
+    float cmax = std::max(r, std::max(g, b));
+    float cmin = std::min(r, std::min(g, b));
+    float delta = cmax - cmin;
+
+    float h = 0.0f;
+    if (delta > 1e-6f) {
+        if (cmax == r) {
+            h = 60.0f * std::fmod((g - b) / delta, 6.0f);
+        } else if (cmax == g) {
+            h = 60.0f * ((b - r) / delta + 2.0f);
+        } else {
+            h = 60.0f * ((r - g) / delta + 4.0f);
+        }
+        if (h < 0.0f) h += 360.0f;
+    }
+    float s = (cmax > 1e-6f) ? (delta / cmax) : 0.0f;
+    float v = cmax;
+
+    h = std::fmod(h + hueShiftDeg, 360.0f);
+    if (h < 0.0f) h += 360.0f;
+    s = std::clamp(s + satDelta, 0.0f, 1.0f);
+    v = std::clamp(v + valDelta, 0.0f, 1.0f);
+
+    float c = v * s;
+    float x = c * (1.0f - std::fabs(std::fmod(h / 60.0f, 2.0f) - 1.0f));
+    float m = v - c;
+    float nr = 0.0f, ng = 0.0f, nb = 0.0f;
+    if (h < 60.0f) { nr = c; ng = x; }
+    else if (h < 120.0f) { nr = x; ng = c; }
+    else if (h < 180.0f) { ng = c; nb = x; }
+    else if (h < 240.0f) { ng = x; nb = c; }
+    else if (h < 300.0f) { nr = x; nb = c; }
+    else { nr = c; nb = x; }
+
+    auto toByte = [](float f) -> uint8_t {
+        return static_cast<uint8_t>(std::clamp(std::lround(f * 255.0f), 0L, 255L));
+    };
+    return packRgba(toByte(nr + m), toByte(ng + m), toByte(nb + m), a);
+}
+
+} // namespace
+
+int drawTextCmd(SpriteDocument& doc,
+                UndoManager& undo,
+                int x,
+                int y,
+                const std::string& text,
+                uint32_t abgrColor,
+                int scale,
+                int spacing) {
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc) || text.empty()) return 0;
+    int sc = std::clamp(scale, 1, 8);
+    int sp = std::clamp(spacing, 0, 8);
+
+    undo.pushSnapshot(doc);
+    Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
+
+    int cx = x;
+    int cy = y;
+    int drawn = 0;
+    for (unsigned char ch : text) {
+        if (ch == '\r') continue;
+        if (ch == '\n') {
+            cx = x;
+            cy += 7 * sc + sp + 1;
+            continue;
+        }
+        int idx = (ch >= 0x20 && ch <= 0x7E) ? static_cast<int>(ch - 0x20) : ('?' - 0x20);
+        const uint8_t* glyph = kFont5x7[idx];
+        for (int row = 0; row < 7; ++row) {
+            uint8_t bits = glyph[row];
+            for (int col = 0; col < 5; ++col) {
+                if ((bits & (0x10u >> col)) == 0) continue;
+                for (int sy = 0; sy < sc; ++sy) {
+                    for (int sx = 0; sx < sc; ++sx) {
+                        int px = cx + col * sc + sx;
+                        int py = cy + row * sc + sy;
+                        if (px >= 0 && py >= 0 && px < doc.width && py < doc.height) {
+                            doc.setCelPixelRgba(cel, px, py, abgrColor);
+                            ++drawn;
+                        }
+                    }
+                }
+            }
+        }
+        cx += 5 * sc + sp;
+    }
+    return drawn;
+}
+
+bool ditherGradientCmd(SpriteDocument& doc,
+                       UndoManager& undo,
+                       const SelectionRect& sel,
+                       uint32_t colorA,
+                       uint32_t colorB,
+                       int direction,
+                       int pattern) {
+    if (!validActiveTarget(doc) || isActiveLayerLocked(doc)) return false;
+    SelectionRect region = sel.active ? clampSelection(doc, sel)
+                                      : SelectionRect{0, 0, doc.width, doc.height, true, {}};
+    if (region.w <= 0 || region.h <= 0) return false;
+
+    static constexpr float kBayer2[2][2] = {
+        {0.0f / 4.0f, 2.0f / 4.0f},
+        {3.0f / 4.0f, 1.0f / 4.0f}
+    };
+    static constexpr float kBayer4[4][4] = {
+        { 0.0f / 16.0f,  8.0f / 16.0f,  2.0f / 16.0f, 10.0f / 16.0f},
+        {12.0f / 16.0f,  4.0f / 16.0f, 14.0f / 16.0f,  6.0f / 16.0f},
+        { 3.0f / 16.0f, 11.0f / 16.0f,  1.0f / 16.0f,  9.0f / 16.0f},
+        {15.0f / 16.0f,  7.0f / 16.0f, 13.0f / 16.0f,  5.0f / 16.0f}
+    };
+
+    undo.pushSnapshot(doc);
+    Cel& cel = doc.ensureEditableCel(doc.activeFrame, doc.activeLayer);
+
+    float cx = (region.w - 1) * 0.5f;
+    float cy = (region.h - 1) * 0.5f;
+    float maxDist = std::hypot(cx, cy);
+    if (maxDist < 1e-4f) maxDist = 1.0f;
+
+    for (int ly = 0; ly < region.h; ++ly) {
+        int wy = region.y + ly;
+        float ty = (region.h > 1) ? static_cast<float>(ly) / static_cast<float>(region.h - 1) : 0.0f;
+        for (int lx = 0; lx < region.w; ++lx) {
+            int wx = region.x + lx;
+            if (sel.active && !inSelMask(sel, wx, wy)) continue;
+            float tx = (region.w > 1) ? static_cast<float>(lx) / static_cast<float>(region.w - 1) : 0.0f;
+
+            float t = 0.0f;
+            switch (direction) {
+                case 1: t = tx; break;                        // Horizontal
+                case 2: t = 0.5f * (tx + ty); break;          // Diagonal
+                case 3: {                                     // Radial
+                    float dx = static_cast<float>(lx) - cx;
+                    float dy = static_cast<float>(ly) - cy;
+                    t = std::clamp(std::hypot(dx, dy) / maxDist, 0.0f, 1.0f);
+                    break;
+                }
+                default: t = ty; break;                       // Vertical
+            }
+
+            uint32_t out = colorA;
+            if (pattern == 2) {
+                auto lerpU8 = [&](uint8_t a, uint8_t b) -> uint8_t {
+                    return static_cast<uint8_t>(std::clamp(
+                        std::lround(a + (b - a) * t), 0L, 255L));
+                };
+                out = packRgba(
+                    lerpU8(rgbaR(colorA), rgbaR(colorB)),
+                    lerpU8(rgbaG(colorA), rgbaG(colorB)),
+                    lerpU8(rgbaB(colorA), rgbaB(colorB)),
+                    lerpU8(rgbaA(colorA), rgbaA(colorB))
+                );
+            } else {
+                float thr = (pattern == 0) ? kBayer2[wy & 1][wx & 1] : kBayer4[wy & 3][wx & 3];
+                out = (t > thr + 0.001f) ? colorB : colorA;
+            }
+            doc.setCelPixelRgba(cel, wx, wy, out);
+        }
+    }
+    return true;
+}
+
+int adjustHsbCmd(SpriteDocument& doc,
+                 UndoManager& undo,
+                 const SelectionRect& sel,
+                 float hueShiftDeg,
+                 float satDelta,
+                 float valDelta,
+                 bool allFrames,
+                 bool allLayers) {
+    if (std::fabs(hueShiftDeg) < 0.01f && std::fabs(satDelta) < 0.001f && std::fabs(valDelta) < 0.001f) {
+        return 0;
+    }
+    if (!allLayers && (!validActiveTarget(doc) || isActiveLayerLocked(doc))) return 0;
+    if (doc.frames.empty() || doc.layers.empty()) return 0;
+
+    int fStart = allFrames ? 0 : std::clamp(doc.activeFrame, 0, static_cast<int>(doc.frames.size()) - 1);
+    int fEnd = allFrames ? static_cast<int>(doc.frames.size()) - 1 : fStart;
+    int lStart = allLayers ? 0 : std::clamp(doc.activeLayer, 0, static_cast<int>(doc.layers.size()) - 1);
+    int lEnd = allLayers ? static_cast<int>(doc.layers.size()) - 1 : lStart;
+
+    bool useSelectionMask = (!allFrames && !allLayers && sel.active);
+    SelectionRect region = useSelectionMask ? clampSelection(doc, sel)
+                                            : SelectionRect{0, 0, doc.width, doc.height, false, {}};
+    if (useSelectionMask && (region.w <= 0 || region.h <= 0)) return 0;
+
+    bool pushedUndo = false;
+    int touched = 0;
+
+    for (int fi = fStart; fi <= fEnd; ++fi) {
+        for (int li = lStart; li <= lEnd; ++li) {
+            if (isLayerEffectivelyLocked(doc, li)) continue;
+            auto it = doc.frames[fi].cels.find(li);
+            if (it == doc.frames[fi].cels.end()) continue;
+            if (it->second.linkedFrame >= 0 || it->second.isEmpty()) continue;
+
+            Cel& cel = it->second;
+            int x0 = useSelectionMask ? std::max(region.x, cel.x) : cel.x;
+            int y0 = useSelectionMask ? std::max(region.y, cel.y) : cel.y;
+            int x1 = useSelectionMask ? std::min(region.x + region.w, cel.x + cel.w) : (cel.x + cel.w);
+            int y1 = useSelectionMask ? std::min(region.y + region.h, cel.y + cel.h) : (cel.y + cel.h);
+
+            for (int y = y0; y < y1; ++y) {
+                for (int x = x0; x < x1; ++x) {
+                    if (useSelectionMask && !inSelMask(sel, x, y)) continue;
+                    uint32_t cur = doc.getCelPixelRgba(cel, x, y);
+                    if (rgbaA(cur) == 0) continue;
+                    uint32_t next = shiftPixelHsb(cur, hueShiftDeg, satDelta, valDelta);
+                    if (next != cur) {
+                        if (!pushedUndo) {
+                            undo.pushSnapshot(doc);
+                            pushedUndo = true;
+                        }
+                        doc.setCelPixelRgba(cel, x, y, next);
+                        ++touched;
+                    }
+                }
+            }
+        }
+    }
+    return touched;
 }
 
 } // namespace pf

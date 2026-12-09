@@ -301,15 +301,16 @@ $config
 ## 3. Available Bitnib MCP Tools ($toolCount Tools)
 > **Live discovery:** Always call `tools/list` on `/mcp` (or `GET /tools`) to see all current parameters and newly added tools after Bitnib updates.
 - Inspection & canvas: `get_sprite_info`, `get_cel_grid`, `new_sprite`, `resize_canvas` (with 9-point `anchorX`/`anchorY`), `crop_to_selection`, `trim_canvas`, `upscale_2x_epx`, `convert_color_mode`, `render_preview` (base64 PNG)
-- Fast grid / image drawing: `draw_grid` (ASCII rows + palette map), `draw_image` (base64 PNG blit)
-- Drawing & selection: `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `apply_outline`, `replace_color`, `set_selection`, `magic_wand_select`, `lasso_select`, `flip_selection`
+- Fast grid / image drawing: `draw_grid` (ASCII rows + palette map), `draw_image` (base64 PNG blit), `draw_text` (5x7 bitmap pixel font)
+- Drawing & selection: `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `dither_gradient`, `adjust_hsb`, `apply_outline`, `replace_color`, `set_selection`, `magic_wand_select`, `lasso_select`, `flip_selection`
 - Layers, groups & cels: `add_layer`, `add_group_layer`, `set_layer_parent`, `set_layer_collapsed`, `delete_layer`, `rename_layer`, `set_layer_locked`, `move_layer`, `duplicate_layer`, `merge_layer_down`, `set_layer_visibility`, `set_layer_blend_mode`, `set_active_cel`, `link_cel`, `unlink_cel`, `copy_cel`, `clear_cel`
 - Palette & animation: `set_palette`, `update_palette_entry`, `extract_palette_from_sprite`, `add_frame`, `move_frame`, `delete_frame`, `set_frame_duration`, `add_tag`
-- Export & history: `export_gif` (animated GIF89a), `export_sprite_sheet`, `undo`, `redo`
+- Export & history: `export_png` (`scale`), `export_gif` (animated GIF89a with `scale`), `export_sprite_sheet` (`columns`, `scale`), `export_tileset` (Tiled `.tmj` + PNG), `batch_calls` (transactional multi-step batch), `undo`, `redo`
+- MCP Resources & Prompts: `resources/list` (`bitnib://sprite/info`, `bitnib://sprite/palette`, `bitnib://sprite/preview.png`, `bitnib://server/tools`), `prompts/list` (`walk_cycle`, `idle_bounce`, `seamless_tile`, `pixel_icon`)
 
 ## 4. Workflow
-1. Call `tools/list` (or `GET /tools`) at session start so you always have the latest Bitnib tool definitions, then call `get_sprite_info` (or `get_cel_grid`) to inspect dimensions, layers, frames, and existing pixels.
-2. Prefer `draw_grid` for whole sprites/frames (1 call instead of many `draw_pixels` calls).
-3. Call `render_preview` (or `export_gif` for animations) to visually verify your work.
+1. Call `tools/list` (or `GET /tools`) at session start so you always have the latest Bitnib tool definitions, then read `bitnib://sprite/info` or call `get_sprite_info`.
+2. Prefer `batch_calls` + `draw_grid` when building multi-frame animations or layered scenes (1 HTTP round-trip, 1 Undo step).
+3. Call `export_png`, `render_preview`, or `export_gif` to visually verify your work.
     """.trimIndent()
 }

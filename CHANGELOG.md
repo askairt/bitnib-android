@@ -2,6 +2,28 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.7.0] - 2026-12-09 (Power Tools, Tilemap Studio, Compact Menu & MCP v2)
+
+### Added
+- **Option 1 — Power Pixel-Art Tools & Scaled Exports**:
+  - **Crisp Nearest-Neighbor Export Scaling (`ExportScaleDialog`)**: Added `1×`, `2×`, `4×`, and `8×` export scale selection with live output dimension readouts for **PNG**, **WebP**, **Animated GIF**, and **Sprite Sheet + JSON** (scaling both sprite sheet PNGs and JSON frame coordinates in `StorageExporter`).
+  - **Bitmap Pixel Text (`5×7` ASCII Font)**: Added C++ `drawTextCmd` (95-glyph bitmap font, multi-line `\n`, `1×–8×` scale, spacing, lock guard) and `PixelTextDialog`.
+  - **Dither Gradient Fill**: Added C++ `ditherGradientCmd` (`Vertical`, `Horizontal`, `Diagonal`, `Radial` directions; `Bayer 2×2`, `Bayer 4×4`, and `Smooth` patterns; selection-mask aware) and `DitherGradientDialog`.
+  - **Hue / Saturation / Brightness (`adjustHsbCmd`)**: Added alpha-preserving RGB↔HSV adjustment scoped to the active selection, active cel, all frames, or all unlocked layers via `AdjustHsbDialog`.
+  - **Persistent Custom Brush Library (`BrushLibrary` & `BrushLibrarySheet`)**: Save selections or stamp clipboards as persistent PNG brushes under `filesDir/brushes/`, preview them with crisp nearest-neighbor scaling, and tap to equip as `Stamp`.
+- **Option 2 — Tilemap & Seamless Texture Studio**:
+  - **Live `3×3` Seamless Tile Preview**: Toggleable `3×3` pill in `ModifierStrip` renders all 8 surrounding wrap neighbors in OpenGL (`TEX_FS`) with a cyan boundary outline around the center tile.
+  - **Major Tile Grid Overlay (`TGrid`)**: Cycleable `8×8` / `16×16` / `32×32` cyan major tile grid dividers across the sprite canvas.
+  - **Tileset Slicer & Tiled `.tmj` Exporter (`TilesetExporter` & `TilesetSheet`)**: Slices active frames into `8×8`, `16×16`, or `32×32` tiles with exact pixel deduplication (`Skip Empty` optional), lets you tap any sliced tile to equip it as a `Stamp`, and exports deduplicated **Tileset PNG** + standard **Tiled `.tmj`** JSON maps.
+- **Option 3 — Termux MCP v2 (`56` Tools, `4` Resources, `4` Prompts)**:
+  - **Transactional `batch_calls`**: Added `UndoManager::beginTransaction()` / `endTransaction()` (`nativeBeginTransaction` / `nativeEndTransaction`) so `batch_calls` executes up to 64 tool calls in **1 HTTP call and 1 atomic Undo step**.
+  - **MCP Resources (`resources/list`, `resources/read`)**: Exposed `bitnib://sprite/info`, `bitnib://sprite/palette`, `bitnib://sprite/preview.png`, and `bitnib://server/tools`.
+  - **MCP Prompts (`prompts/list`, `prompts/get`)**: Added pixel-art workflow templates (`walk_cycle`, `idle_bounce`, `seamless_tile`, `pixel_icon`).
+  - **New MCP Tools (`56` Total)**: Added `draw_text`, `dither_gradient`, `adjust_hsb`, `export_tileset`, `export_png` (nearest-neighbor scaled), and `batch_calls`, plus `resourceCount`/`promptCount` on `GET /health`.
+
+### Changed
+- Replaced the 20-item vertical overflow dropdown with a categorized, single-view **Compact Menu Sheet (`StudioMenuSheet`)** (`FILE & PROJECT`, `EXPORT 1×–8×`, `CANVAS & EFFECTS`, `APP & HELP`) opening expanded with `skipPartiallyExpanded = true`.
+
 ## [0.6.0] - 2026-12-08 (Floating Selection, Layer Groups, Anchor Resize/Crop/Trim, Frame Reorder, Palette Extraction & Manual)
 
 ### Added
