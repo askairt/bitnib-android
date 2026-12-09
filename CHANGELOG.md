@@ -2,6 +2,20 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.8.0] - 2026-12-09 (Release Signing, CI/CD, Stylus Support & Hardware Keyboard Shortcuts)
+
+### Added
+- **Consistent Release Signing**:
+  - Updated `app/build.gradle.kts` to load release keystore credentials from git-ignored `keystore.properties` or environment variables (`BITNIB_KEYSTORE_PATH`, `BITNIB_KEYSTORE_PASSWORD`, `BITNIB_KEY_ALIAS`, `BITNIB_KEY_PASSWORD`), falling back cleanly to debug signing if unset.
+- **GitHub Actions CI/CD (`.github/workflows/`)**:
+  - `ci.yml`: Automatically runs `./gradlew testDebugUnitTest assembleDebug --no-daemon` on `push`/`pull_request` to `main` and uploads `bitnib-debug-apk`.
+  - `release.yml`: Triggers on `v*.*.*` tags (or manual dispatch), runs unit tests, builds a signed `bitnib-<tag>.apk` via `BITNIB_KEYSTORE_BASE64` and `BITNIB_KEYSTORE_*` repository secrets (with debug fallback), and attaches it to the GitHub Release.
+- **Stylus / S-Pen Hover Preview & Direct Stylus Drawing**:
+  - Added `onHoverEvent` and `onStylusHover`/`onStylusDown`/`onStylusMove`/`onStylusUp` in `PixelCanvasView.kt` and stylus/mouse passthrough in `StudioScreen.kt` so S-Pen / USI stylus / Bluetooth mouse hover renders the live pixel crosshair and stylus strokes draw directly pixel-by-pixel (with `TOOL_TYPE_ERASER` / `BUTTON_STYLUS_PRIMARY` barrel-button eraser support) even while Smart Cursor is enabled for fingers.
+- **Hardware / Bluetooth Keyboard Shortcuts (`KeyboardShortcuts.kt`, `MainActivity.kt`)**:
+  - Added Aseprite-familiar shortcuts: `B` Pencil, `E` Eraser, `I` Eyedropper, `G` Bucket, `L` Line, `U` Rect, `O` Oval, `M` Select, `W` Wand, `Q` Lasso, `S` Stamp, `[` / `]` Brush Size, `Ctrl+Z` Undo, `Ctrl+Y` / `Ctrl+Shift+Z` Redo, `Space` Play/Pause, `,` / `.` Prev/Next Frame, `X` Smart Cursor toggle, `H` / `V` Symmetry H/V, `T` Seamless `3×3` Preview, and `Esc` Clear Selection.
+  - Added `KeyboardShortcutsTest.kt` unit tests and documented stylus/keyboard shortcuts + CI signing in `ManualSheet.kt` and `README.md`.
+
 ## [0.7.0] - 2026-12-09 (Power Tools, Tilemap Studio, Compact Menu & MCP v2)
 
 ### Added
