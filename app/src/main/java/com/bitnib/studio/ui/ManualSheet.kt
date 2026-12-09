@@ -162,7 +162,9 @@ private val MANUAL_SECTIONS = listOf(
         badge = "FILES",
         entries = listOf(
             ManualEntry("Native .aseprite Round-Trip", "Open and save real `.ase` / `.aseprite` files with zlib cels, layers, groups, collapsed flags, locks, linked cels, palettes, tags, and lossless unknown chunks."),
-            ManualEntry("Exports & Projects", "Export crisp `PNG`, `WebP`, `Animated GIF` (GIF89a), and `Sprite Sheet PNG + Aseprite JSON`. Projects autosave locally (`Projects & Autosave`)."),
+            ManualEntry("Import PNG Layer & Sprite Sheet", "Use `⋮ → Import PNG Layer` to add any PNG onto a new layer (with `Fit Canvas` / `Keep 1:1`), or `⋮ → Import Sheet` to slice a PNG sprite sheet grid into frames—both supporting `Original`, `Nearest`, and `Bayer 4×4` palette quantization."),
+            ManualEntry("Landscape Docked Side Panel", "On tablets or landscape phones (`≥ 600dp` wide), toggle the right-hand sidebar icon in the top bar for docked `Palette`, `Layers`, and `Preview` tabs beside the canvas."),
+            ManualEntry("Exports & Projects", "Export crisp `1×–8×` `PNG`, `WebP`, `Animated GIF` (GIF89a), `Sprite Sheet PNG + JSON`, and `Tileset + Tiled .tmj`. Projects autosave locally (`Projects & Auto`)."),
             ManualEntry("Shared Sync Folder", "Bind a SAF folder (`Set Shared Sync Folder`) so Termux scripts and desktop workflows can access synced exports.")
         )
     ),

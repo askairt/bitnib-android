@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -87,6 +89,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -104,6 +107,8 @@ fun StudioScreen(
     vm: StudioViewModel,
     onOpenAseprite: () -> Unit,
     onSaveAseprite: () -> Unit,
+    onImportPngLayer: () -> Unit,
+    onImportSpriteSheet: () -> Unit,
     onExportPng: (Int) -> Unit,
     onExportWebp: (Int) -> Unit,
     onExportGif: (Int) -> Unit,
@@ -133,6 +138,8 @@ fun StudioScreen(
     var showPixelTextDialog by remember { mutableStateOf(false) }
     var showDitherGradientDialog by remember { mutableStateOf(false) }
     var showAdjustHsbDialog by remember { mutableStateOf(false) }
+    var showDockedPanel by remember { mutableStateOf(true) }
+    val isWideWorkspace = LocalConfiguration.current.screenWidthDp >= 600
     var pendingExportTarget by remember { mutableStateOf<ScaledExportTarget?>(null) }
     var lastExportScale by remember { mutableIntStateOf(1) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -181,6 +188,9 @@ fun StudioScreen(
             // 1. Top Compact Bar
             TopStudioBar(
                 vm = vm,
+                isWideWorkspace = isWideWorkspace,
+                showDockedPanel = showDockedPanel,
+                onToggleDockedPanel = { showDockedPanel = !showDockedPanel },
                 onFitCanvas = { canvasViewRef?.fitCanvas() },
                 onOpenMcp = { showMcpSheet = true },
                 onOpenMenu = { showMoreMenu = true }
@@ -199,8 +209,9 @@ fun StudioScreen(
                 RefTraceBar(vm = vm)
             }
 
-            // 3. Center Full-Bleed OpenGL ES Canvas
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            // 3. Center Full-Bleed OpenGL ES Canvas (+ Docked Side Panel in wide/landscape layouts)
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 AndroidView(
                     factory = { ctx ->
                         PixelCanvasView(
@@ -443,6 +454,15 @@ fun StudioScreen(
                 }
             }
 
+            if (isWideWorkspace && showDockedPanel) {
+                DockedSidePanel(
+                    vm = vm,
+                    onOpenColorPicker = { showColorPickerSheet = true },
+                    onOpenTimeline = { showTimelineSheet = true }
+                )
+            }
+            }
+
             // Selection Action Bar when marquee selection is active
             if (vm.selection.active) {
                 SelectionActionBar(vm = vm)
@@ -451,6 +471,7 @@ fun StudioScreen(
             // 4. Bottom Dock: Palette + Tool Strip + Timeline/Layers button
             BottomStudioDock(
                 vm = vm,
+                hidePaletteRow = isWideWorkspace && showDockedPanel,
                 onOpenColorPicker = { showColorPickerSheet = true },
                 onOpenTimeline = { showTimelineSheet = true }
             )
@@ -591,12 +612,37 @@ fun StudioScreen(
         )
     }
 
+    vm.pendingImportPngLayer?.let { img ->
+        ImportPngLayerDialog(
+            image = img,
+            canvasW = vm.spriteInfo.width,
+            canvasH = vm.spriteInfo.height,
+            onImport = { name, fit, qMode ->
+                vm.importPngAsLayer(img, name, fit, qMode)
+            },
+            onDismiss = { vm.queueImportPngLayer(null) }
+        )
+    }
+
+    vm.pendingImportSheet?.let { sheetImg ->
+        ImportSpriteSheetDialog(
+            image = sheetImg,
+            onImport = { fw, fh, dur, skip, qMode ->
+                vm.importSpriteSheet(sheetImg, fw, fh, dur, skip, qMode)
+                canvasViewRef?.fitCanvas()
+            },
+            onDismiss = { vm.queueImportSheet(null) }
+        )
+    }
+
     if (showMoreMenu) {
         StudioMenuSheet(
             onNewSprite = { showNewDialog = true },
             onOpenProjects = { showProjectsSheet = true },
             onOpenAseprite = onOpenAseprite,
             onSaveAseprite = onSaveAseprite,
+            onImportPngLayer = onImportPngLayer,
+            onImportSpriteSheet = onImportSpriteSheet,
             onPickSyncFolder = onPickSyncFolder,
             onExportPng = { pendingExportTarget = ScaledExportTarget.PNG },
             onExportWebp = { pendingExportTarget = ScaledExportTarget.WEBP },
@@ -643,6 +689,9 @@ fun StudioScreen(
 @Composable
 private fun TopStudioBar(
     vm: StudioViewModel,
+    isWideWorkspace: Boolean,
+    showDockedPanel: Boolean,
+    onToggleDockedPanel: () -> Unit,
     onFitCanvas: () -> Unit,
     onOpenMcp: () -> Unit,
     onOpenMenu: () -> Unit
@@ -689,14 +738,25 @@ private fun TopStudioBar(
             )
         }
 
-        // Floating Preview toggle
-        IconButton(onClick = { vm.toggleFloatingPreview() }, modifier = Modifier.size(34.dp)) {
-            Icon(
-                Icons.Default.PlayCircleOutline,
-                contentDescription = "Toggle Live Preview",
-                tint = if (vm.showFloatingPreview) StudioColors.AccentMcp else StudioColors.TextMuted,
-                modifier = Modifier.size(19.dp)
-            )
+        // Floating Preview toggle (or Docked Sidebar toggle in wide/landscape workspace)
+        if (isWideWorkspace) {
+            IconButton(onClick = onToggleDockedPanel, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    Icons.Default.ViewSidebar,
+                    contentDescription = "Toggle Docked Panel",
+                    tint = if (showDockedPanel) StudioColors.AccentMcp else StudioColors.TextMuted,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+        } else {
+            IconButton(onClick = { vm.toggleFloatingPreview() }, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    Icons.Default.PlayCircleOutline,
+                    contentDescription = "Toggle Live Preview",
+                    tint = if (vm.showFloatingPreview) StudioColors.AccentMcp else StudioColors.TextMuted,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
         }
 
         // Virtual Cursor / Direct Touch toggle
@@ -1156,6 +1216,7 @@ private fun SelectionActionBar(vm: StudioViewModel) {
 @Composable
 private fun BottomStudioDock(
     vm: StudioViewModel,
+    hidePaletteRow: Boolean = false,
     onOpenColorPicker: () -> Unit,
     onOpenTimeline: () -> Unit
 ) {
@@ -1169,40 +1230,42 @@ private fun BottomStudioDock(
             .background(StudioColors.Panel)
             .border(1.dp, StudioColors.Border)
     ) {
-        // Palette strip
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp)
-        ) {
-            Box(
+        // Palette strip (moved into DockedSidePanel when active in wide/landscape view)
+        if (!hidePaletteRow) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(vm.canvasConfig.colorArgb))
-                    .border(2.dp, StudioColors.TextPrimary, RoundedCornerShape(6.dp))
-                    .clickable { onOpenColorPicker() }
-            )
-            Spacer(Modifier.width(8.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
-                items(paletteColors) { argb ->
-                    val selected = argb == vm.canvasConfig.colorArgb
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(Color(argb))
-                            .border(
-                                if (selected) 2.dp else 1.dp,
-                                if (selected) StudioColors.TextPrimary else StudioColors.Border,
-                                RoundedCornerShape(5.dp)
-                            )
-                            .clickable { vm.selectColor(argb) }
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(vm.canvasConfig.colorArgb))
+                        .border(2.dp, StudioColors.TextPrimary, RoundedCornerShape(6.dp))
+                        .clickable { onOpenColorPicker() }
+                )
+                Spacer(Modifier.width(8.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(paletteColors) { argb ->
+                        val selected = argb == vm.canvasConfig.colorArgb
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color(argb))
+                                .border(
+                                    if (selected) 2.dp else 1.dp,
+                                    if (selected) StudioColors.TextPrimary else StudioColors.Border,
+                                    RoundedCornerShape(5.dp)
+                                )
+                                .clickable { vm.selectColor(argb) }
+                        )
+                    }
                 }
             }
         }
@@ -1212,7 +1275,7 @@ private fun BottomStudioDock(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 6.dp, end = 8.dp, bottom = 6.dp)
+                .padding(start = 6.dp, end = 8.dp, top = if (hidePaletteRow) 4.dp else 0.dp, bottom = 6.dp)
         ) {
             val tools = remember {
                 listOf(

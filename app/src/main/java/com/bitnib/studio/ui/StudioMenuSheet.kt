@@ -57,6 +57,8 @@ fun StudioMenuSheet(
     onOpenProjects: () -> Unit,
     onOpenAseprite: () -> Unit,
     onSaveAseprite: () -> Unit,
+    onImportPngLayer: () -> Unit,
+    onImportSpriteSheet: () -> Unit,
     onPickSyncFolder: () -> Unit,
     onExportPng: () -> Unit,
     onExportWebp: () -> Unit,
@@ -103,6 +105,8 @@ fun StudioMenuSheet(
                     MenuTileSpec("Projects & Auto", Icons.Default.FolderOpen) { runAndClose(onOpenProjects) },
                     MenuTileSpec("Open .aseprite", Icons.Default.FileOpen) { runAndClose(onOpenAseprite) },
                     MenuTileSpec("Save .aseprite", Icons.Default.Save) { runAndClose(onSaveAseprite) },
+                    MenuTileSpec("Import PNG Layer", Icons.Default.Image) { runAndClose(onImportPngLayer) },
+                    MenuTileSpec("Import Sheet", Icons.Default.GridView) { runAndClose(onImportSpriteSheet) },
                     MenuTileSpec("Sync Folder", Icons.Default.Sync) { runAndClose(onPickSyncFolder) }
                 )
             )

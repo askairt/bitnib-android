@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -26,6 +27,7 @@ import com.bitnib.studio.mcp.McpBridgeState
 import com.bitnib.studio.storage.StorageExporter
 import com.bitnib.studio.storage.TilesetExporter
 import com.bitnib.studio.ui.BitnibTheme
+import com.bitnib.studio.ui.ImportedImageBuffer
 import com.bitnib.studio.ui.KeyboardShortcuts
 import com.bitnib.studio.ui.SplashOverlay
 import com.bitnib.studio.ui.StudioColors
@@ -139,31 +141,64 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            runCatching {
-                val opts = BitmapFactory.Options().apply {
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                }
-                contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-            }.getOrNull()?.let { decoded ->
-                val raw = if (decoded.config != Bitmap.Config.ARGB_8888) {
-                    decoded.copy(Bitmap.Config.ARGB_8888, false).also { decoded.recycle() }
-                } else {
-                    decoded
-                }
-                val maxDim = maxOf(raw.width, raw.height)
-                val scaled = if (maxDim > 1024) {
-                    val ratio = 1024f / maxDim
-                    Bitmap.createScaledBitmap(
-                        raw,
-                        (raw.width * ratio).toInt().coerceAtLeast(1),
-                        (raw.height * ratio).toInt().coerceAtLeast(1),
-                        true
-                    ).also { raw.recycle() }
-                } else {
-                    raw
-                }
-                vm.setReferenceImage(scaled)
+            decodeUriToImageBuffer(uri, maxDim = 1024)?.let { buf ->
+                val bmp = Bitmap.createBitmap(buf.width, buf.height, Bitmap.Config.ARGB_8888)
+                bmp.setPixels(buf.argbPixels, 0, buf.width, 0, 0, buf.width, buf.height)
+                vm.setReferenceImage(bmp)
             } ?: vm.showStatus("Failed to load reference image")
+        }
+    }
+
+    private val importPngLayerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            decodeUriToImageBuffer(uri, maxDim = 2048)?.let { buf ->
+                vm.queueImportPngLayer(buf)
+            } ?: vm.showStatus("Failed to decode PNG image")
+        }
+    }
+
+    private val importSpriteSheetLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            decodeUriToImageBuffer(uri, maxDim = 2048)?.let { buf ->
+                vm.queueImportSheet(buf)
+            } ?: vm.showStatus("Failed to decode sprite sheet image")
+        }
+    }
+
+    private fun decodeUriToImageBuffer(uri: Uri, maxDim: Int): ImportedImageBuffer? {
+        return runCatching {
+            val opts = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        }.getOrNull()?.let { decoded ->
+            val raw = if (decoded.config != Bitmap.Config.ARGB_8888) {
+                decoded.copy(Bitmap.Config.ARGB_8888, false).also { decoded.recycle() }
+            } else {
+                decoded
+            }
+            val largest = maxOf(raw.width, raw.height)
+            val finalBmp = if (largest > maxDim) {
+                val ratio = maxDim.toFloat() / largest
+                Bitmap.createScaledBitmap(
+                    raw,
+                    (raw.width * ratio).toInt().coerceAtLeast(1),
+                    (raw.height * ratio).toInt().coerceAtLeast(1),
+                    false
+                ).also { raw.recycle() }
+            } else {
+                raw
+            }
+            val w = finalBmp.width
+            val h = finalBmp.height
+            val pixels = IntArray(w * h)
+            finalBmp.getPixels(pixels, 0, w, 0, 0, w, h)
+            finalBmp.recycle()
+            ImportedImageBuffer(w, h, pixels)
         }
     }
 
@@ -242,6 +277,8 @@ class MainActivity : ComponentActivity() {
                     vm = vm,
                     onOpenAseprite = { openAsepriteLauncher.launch(arrayOf("*/*")) },
                     onSaveAseprite = { saveAsepriteLauncher.launch("sprite.aseprite") },
+                    onImportPngLayer = { importPngLayerLauncher.launch("image/*") },
+                    onImportSpriteSheet = { importSpriteSheetLauncher.launch("image/*") },
                     onExportPng = { scale ->
                         pendingExportScale = scale
                         exportPngLauncher.launch("sprite_${scale}x.png")

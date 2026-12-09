@@ -19,7 +19,9 @@ import com.bitnib.studio.mcp.McpBridgeState
 import com.bitnib.studio.mcp.McpLogEntry
 import com.bitnib.studio.storage.AutosaveManager
 import com.bitnib.studio.storage.BrushLibrary
+import com.bitnib.studio.storage.ImageImporter
 import com.bitnib.studio.storage.PaletteCodec
+import com.bitnib.studio.storage.QuantizeMode
 import com.bitnib.studio.storage.SavedBrush
 import com.bitnib.studio.storage.SavedPalette
 import com.bitnib.studio.storage.SlicedTile
@@ -100,6 +102,12 @@ class StudioViewModel {
         private set
 
     var syncTreeUri by mutableStateOf<Uri?>(null)
+        private set
+
+    var pendingImportPngLayer by mutableStateOf<ImportedImageBuffer?>(null)
+        private set
+
+    var pendingImportSheet by mutableStateOf<ImportedImageBuffer?>(null)
         private set
 
     private var appContext: Context? = null
@@ -746,6 +754,86 @@ class StudioViewModel {
     fun deleteSavedBrush(context: Context, id: String) {
         BrushLibrary.deleteBrush(context, id)
         savedBrushes = BrushLibrary.list(context)
+    }
+
+    fun queueImportPngLayer(img: ImportedImageBuffer?) {
+        pendingImportPngLayer = img
+    }
+
+    fun queueImportSheet(img: ImportedImageBuffer?) {
+        pendingImportSheet = img
+    }
+
+    fun importPngAsLayer(
+        img: ImportedImageBuffer,
+        layerName: String,
+        fitToCanvas: Boolean,
+        quantize: QuantizeMode
+    ) {
+        val curW = spriteInfo.width.coerceAtLeast(1)
+        val curH = spriteInfo.height.coerceAtLeast(1)
+        val frame = spriteInfo.activeFrame
+        val (dstW, dstH, scaled) = if (fitToCanvas && (img.width != curW || img.height != curH)) {
+            Triple(curW, curH, ImageImporter.scaleNearest(img.argbPixels, img.width, img.height, curW, curH))
+        } else {
+            Triple(img.width, img.height, img.argbPixels)
+        }
+        val palette = spriteInfo.paletteHex.map { parseHexToArgbInt(it) }.toIntArray()
+        val finalPixels = ImageImporter.quantizePixels(scaled, dstW, dstH, palette, quantize)
+
+        NativeEngine.beginTransaction()
+        try {
+            val newLayerIdx = NativeEngine.addLayer(layerName)
+            NativeEngine.setActiveLayerFrame(newLayerIdx, frame)
+            NativeEngine.blitRgba(0, 0, dstW, dstH, finalPixels)
+        } finally {
+            NativeEngine.endTransaction()
+        }
+        pendingImportPngLayer = null
+        statusMessage = "Imported '$layerName' (${quantize.label})"
+    }
+
+    fun importSpriteSheet(
+        img: ImportedImageBuffer,
+        frameW: Int,
+        frameH: Int,
+        durationMs: Int,
+        skipEmpty: Boolean,
+        quantize: QuantizeMode
+    ) {
+        val rawFrames = ImageImporter.sliceSpriteSheetFrames(
+            src = img.argbPixels,
+            srcW = img.width,
+            srcH = img.height,
+            frameW = frameW,
+            frameH = frameH,
+            maxFrames = 64,
+            skipEmpty = skipEmpty
+        )
+        if (rawFrames.isEmpty()) {
+            statusMessage = "No frames found for ${frameW}×${frameH}"
+            return
+        }
+        val activePalette = spriteInfo.paletteHex.map { parseHexToArgbInt(it) }.toIntArray()
+        val frames = rawFrames.map { ImageImporter.quantizePixels(it, frameW, frameH, activePalette, quantize) }
+
+        stopPlayback()
+        activeTagIndex = null
+        hasCopiedCel = false
+        NativeEngine.newSprite(frameW, frameH, 0)
+        if (quantize != QuantizeMode.NONE && activePalette.isNotEmpty()) {
+            NativeEngine.setPalette(activePalette)
+        }
+        NativeEngine.setFrameDuration(0, durationMs)
+        NativeEngine.blitRgba(0, 0, frameW, frameH, frames[0])
+        for (i in 1 until frames.size) {
+            val fIdx = NativeEngine.addFrame(durationMs, false)
+            NativeEngine.setActiveLayerFrame(0, fIdx)
+            NativeEngine.blitRgba(0, 0, frameW, frameH, frames[i])
+        }
+        NativeEngine.setActiveLayerFrame(0, 0)
+        pendingImportSheet = null
+        statusMessage = "Imported ${frames.size} frames (${frameW}×${frameH})"
     }
 }
 
