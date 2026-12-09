@@ -150,6 +150,9 @@ class PixelCanvasView(
     private var activeVirtualTool: CanvasTool? = null
     private var virtualAccumX = 0f
     private var virtualAccumY = 0f
+    @Volatile
+    private var isHovering = false
+    private var activeStylusTool: CanvasTool? = null
 
     private val renderer = CanvasRenderer()
 
@@ -279,7 +282,69 @@ class PixelCanvasView(
         requestRender()
     }
 
+    fun onStylusHover(sx: Float, sy: Float) {
+        val (px, py) = screenToSprite(sx, sy)
+        cursorX = px.coerceIn(0, (spriteW - 1).coerceAtLeast(0))
+        cursorY = py.coerceIn(0, (spriteH - 1).coerceAtLeast(0))
+        isHovering = true
+        onHoverPixelChanged(cursorX, cursorY)
+        requestRender()
+    }
+
+    fun onStylusHoverExit() {
+        if (isHovering) {
+            isHovering = false
+            requestRender()
+        }
+    }
+
+    fun onStylusDown(sx: Float, sy: Float, isEraser: Boolean) {
+        val (px, py) = screenToSprite(sx, sy)
+        cursorX = px.coerceIn(0, (spriteW - 1).coerceAtLeast(0))
+        cursorY = py.coerceIn(0, (spriteH - 1).coerceAtLeast(0))
+        val effective = if (isEraser) CanvasTool.ERASER else config.tool
+        activeStylusTool = effective
+        onHoverPixelChanged(cursorX, cursorY)
+        beginToolAt(px, py, effective)
+    }
+
+    fun onStylusMove(sx: Float, sy: Float, isEraser: Boolean) {
+        val (px, py) = screenToSprite(sx, sy)
+        cursorX = px.coerceIn(0, (spriteW - 1).coerceAtLeast(0))
+        cursorY = py.coerceIn(0, (spriteH - 1).coerceAtLeast(0))
+        val effective = activeStylusTool ?: if (isEraser) CanvasTool.ERASER else config.tool
+        onHoverPixelChanged(cursorX, cursorY)
+        moveToolAt(px, py, effective)
+    }
+
+    fun onStylusUp(sx: Float, sy: Float) {
+        val (px, py) = screenToSprite(sx, sy)
+        val effective = activeStylusTool ?: config.tool
+        activeStylusTool = null
+        endToolAt(px, py, effective)
+    }
+
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+                onStylusHover(event.x, event.y)
+                return true
+            }
+            MotionEvent.ACTION_HOVER_EXIT -> {
+                onStylusHoverExit()
+                return true
+            }
+        }
+        return super.onHoverEvent(event)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val primaryToolType = event.getToolType(0)
+        val isStylusEvent = primaryToolType == MotionEvent.TOOL_TYPE_STYLUS ||
+            primaryToolType == MotionEvent.TOOL_TYPE_ERASER
+        val isStylusEraser = primaryToolType == MotionEvent.TOOL_TYPE_ERASER ||
+            (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 activePointers = 1
@@ -289,7 +354,9 @@ class PixelCanvasView(
                 lastTouchX = event.x
                 lastTouchY = event.y
 
-                if (!config.virtualCursor) {
+                if (isStylusEvent) {
+                    onStylusDown(event.x, event.y, isStylusEraser)
+                } else if (!config.virtualCursor) {
                     val (px, py) = screenToSprite(event.x, event.y)
                     cursorX = px.coerceIn(0, spriteW - 1)
                     cursorY = py.coerceIn(0, spriteH - 1)
@@ -307,6 +374,7 @@ class PixelCanvasView(
                     NativeEngine.endStroke()
                     isStrokeActive = false
                 }
+                activeStylusTool = null
                 isDraggingSelection = false
                 shapeStartX = null
                 shapeStartY = null
@@ -350,7 +418,9 @@ class PixelCanvasView(
                     val dy = event.y - lastTouchY
                     if (hypot(dx, dy) > 4f) gestureMoved = true
 
-                    if (config.virtualCursor) {
+                    if (isStylusEvent) {
+                        onStylusMove(event.x, event.y, isStylusEraser)
+                    } else if (config.virtualCursor) {
                         // Track relative drag scaled by pixel zoom so finger never occludes cursor
                         val stepPx = maxOf(pixelsPerSpritePx * 0.7f, 10f)
                         val moveX = (dx / stepPx)
@@ -402,10 +472,13 @@ class PixelCanvasView(
                     }
                 }
 
-                if (!config.virtualCursor && maxPointersInGesture == 1) {
+                if ((isStylusEvent || activeStylusTool != null) && maxPointersInGesture == 1) {
+                    onStylusUp(event.x, event.y)
+                } else if (!config.virtualCursor && maxPointersInGesture == 1) {
                     val (px, py) = screenToSprite(event.x, event.y)
                     endToolAt(px, py, config.tool)
                 }
+                activeStylusTool = null
                 activePointers = 0
                 maxPointersInGesture = 0
                 requestRender()
@@ -920,8 +993,8 @@ class PixelCanvasView(
                 }
             }
 
-            // Virtual cursor / active pixel crosshair
-            if (config.virtualCursor) {
+            // Virtual cursor / hover pixel crosshair
+            if (config.virtualCursor || isHovering) {
                 val cx0 = toNdcX(cursorX.toFloat())
                 val cy0 = toNdcY(cursorY.toFloat())
                 val cx1 = toNdcX((cursorX + 1).toFloat())

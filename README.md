@@ -37,6 +37,7 @@ Clean-room, phone-first Android-native pixel art studio built with **Kotlin + Je
   - **Reference Image Trace Mode**: Overlay a reference photo across the pixel canvas with adjustable trace opacity (`Reference Image (Trace)` in the `⋮` menu).
   - **Two-Hand Smart Cursor Mode**: Hold `DRAW` or `ERASE` with one thumb and drag anywhere on the canvas with your other hand to paint smoothly pixel-by-pixel—or tap the 1px D-pad on the counter side for single-pixel nudges.
   - **Left/Right Handedness Swap**: Tap `⇄` above the action pad (or `Draw:L` / `Draw:R` in the modifier strip) to place the active tool button on your preferred side; the 1px arrow D-pad automatically stays on the counter side.
+  - **Stylus Hover & Direct Draw + Hardware Keyboard Shortcuts**: S-Pen / USI stylus hover displays a live pixel crosshair preview and draws pixel-accurately (with eraser-tip & barrel-button eraser support) even while Smart Cursor is enabled for fingers. Bluetooth/USB keyboards support `B`/`E`/`I`/`G`/`L`/`U`/`O`/`M`/`W`/`Q`/`S` tools, `[`/`]` brush size, `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` undo/redo, `Space` play/pause, `,`/`.` frame step, `X` Smart Cursor toggle, `H`/`V` symmetry, `T` `3×3` preview, and `Esc` clear selection.
   - **Multi-Touch Gestures**: 2-finger pinch/zoom & pan, 2-finger tap to Undo, 3-finger tap to Redo, plus toggleable Direct Touch mode.
 - **12 App Themes, Compact Menu, Custom Brush Library & Tilemap Slicer (`app/src/main/java/com/bitnib/studio/ui/`)**
   - **Categorized Compact Menu (`StudioMenuSheet`)**: Organized `FILE & PROJECT`, `EXPORT (1×–8×)`, `CANVAS & EFFECTS`, and `APP & HELP` bottom sheet.
@@ -80,10 +81,15 @@ Bitnib runs a **Streamable HTTP MCP (`2025-03-26`)** server bound strictly to `1
    - *(Optional)* For shared folder sync (`~/storage/documents`): `termux-setup-storage`.
 2. In **Bitnib**, tap **MCP → Start**, then tap **Copy Termux MCP Config** or **Copy AI Agent Prompt (Server + Termux Setup)** and paste straight into your Termux AI agent.
 
-## Build & Test
+## Build, CI/CD & Release Signing
 
 Requires Android SDK (API 34), NDK `26.1.10909125`, CMake `3.22.1`, and JDK 17.
 
 ```bash
 ./gradlew testDebugUnitTest assembleDebug
 ```
+
+- **Local Release Signing**: Copy your keystore locally and create a git-ignored `keystore.properties` (`storeFile=...`, `storePassword=...`, `keyAlias=...`, `keyPassword=...`) or set `BITNIB_KEYSTORE_PATH`, `BITNIB_KEYSTORE_PASSWORD`, `BITNIB_KEY_ALIAS`, and `BITNIB_KEY_PASSWORD`. Without them, `assembleRelease` safely falls back to debug signing so contributors can build locally.
+- **GitHub Actions CI/CD**:
+  - `.github/workflows/ci.yml` runs unit tests and builds `app-debug.apk` on pushes/PRs to `main`.
+  - `.github/workflows/release.yml` triggers on `v*.*.*` tags (or manual dispatch), runs unit tests, builds a signed `bitnib-<tag>.apk` when `BITNIB_KEYSTORE_BASE64`, `BITNIB_KEYSTORE_PASSWORD`, `BITNIB_KEY_ALIAS`, and `BITNIB_KEY_PASSWORD` secrets are configured (or falls back to debug APK), and attaches it to the GitHub Release.

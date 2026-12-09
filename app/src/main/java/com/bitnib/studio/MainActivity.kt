@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -25,9 +26,11 @@ import com.bitnib.studio.mcp.McpBridgeState
 import com.bitnib.studio.storage.StorageExporter
 import com.bitnib.studio.storage.TilesetExporter
 import com.bitnib.studio.ui.BitnibTheme
+import com.bitnib.studio.ui.KeyboardShortcuts
 import com.bitnib.studio.ui.SplashOverlay
 import com.bitnib.studio.ui.StudioColors
 import com.bitnib.studio.ui.StudioScreen
+import com.bitnib.studio.ui.StudioShortcutAction
 import com.bitnib.studio.ui.StudioViewModel
 
 class MainActivity : ComponentActivity() {
@@ -277,6 +280,62 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!::vm.isInitialized) return super.onKeyDown(keyCode, event)
+        val action = KeyboardShortcuts.resolve(keyCode, event.isCtrlPressed, event.isShiftPressed)
+            ?: return super.onKeyDown(keyCode, event)
+        when (action) {
+            is StudioShortcutAction.SelectTool -> {
+                vm.selectTool(action.tool)
+                val label = action.tool.name.lowercase().replaceFirstChar { it.uppercase() }
+                vm.showStatus("Tool: $label")
+            }
+            StudioShortcutAction.Undo -> vm.undo()
+            StudioShortcutAction.Redo -> vm.redo()
+            StudioShortcutAction.TogglePlayback -> vm.togglePlayback()
+            StudioShortcutAction.PrevFrame -> {
+                val info = vm.spriteInfo
+                if (info.frameCount > 1) {
+                    val prev = (info.activeFrame - 1 + info.frameCount) % info.frameCount
+                    vm.selectFrame(prev)
+                }
+            }
+            StudioShortcutAction.NextFrame -> {
+                val info = vm.spriteInfo
+                if (info.frameCount > 1) {
+                    val next = (info.activeFrame + 1) % info.frameCount
+                    vm.selectFrame(next)
+                }
+            }
+            is StudioShortcutAction.BrushSizeDelta -> {
+                val nextSize = (vm.canvasConfig.brushSize + action.delta).coerceIn(1, 8)
+                vm.setBrushSize(nextSize)
+                vm.showStatus("Brush: ${nextSize}px")
+            }
+            StudioShortcutAction.ToggleVirtualCursor -> {
+                vm.toggleVirtualCursor()
+                vm.showStatus(
+                    if (vm.canvasConfig.virtualCursor) "Smart Cursor Mode" else "Direct Touch Mode"
+                )
+            }
+            StudioShortcutAction.ToggleSymH -> {
+                vm.toggleSymmetryH()
+                vm.showStatus(
+                    if (vm.canvasConfig.symmetryH) "Symmetry H: On" else "Symmetry H: Off"
+                )
+            }
+            StudioShortcutAction.ToggleSymV -> {
+                vm.toggleSymmetryV()
+                vm.showStatus(
+                    if (vm.canvasConfig.symmetryV) "Symmetry V: On" else "Symmetry V: Off"
+                )
+            }
+            StudioShortcutAction.ToggleTilePreview3x3 -> vm.toggleTilePreview3x3()
+            StudioShortcutAction.ClearSelection -> vm.clearSelection()
+        }
+        return true
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

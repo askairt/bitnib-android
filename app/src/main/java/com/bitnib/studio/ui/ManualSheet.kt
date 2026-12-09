@@ -84,6 +84,16 @@ private val MANUAL_SECTIONS = listOf(
         )
     ),
     ManualSection(
+        categoryIndex = 0,
+        heading = "Stylus & Hardware Keyboard Shortcuts",
+        badge = "TABLET",
+        entries = listOf(
+            ManualEntry("S-Pen / USI Stylus Hover & Direct Draw", "Hovering an active stylus or mouse shows the pixel crosshair preview automatically. Stylus nib draws directly pixel-by-pixel even while Smart Cursor is active for fingers; eraser tip or stylus primary barrel button erases."),
+            ManualEntry("Tools & Brush Size", "`B` Pencil • `E` Eraser • `I` Eyedropper • `G` Bucket • `L` Line • `U` Rect • `O` Oval • `M` Select • `W` Wand • `Q` Lasso • `S` Stamp • `[` / `]` Brush Size."),
+            ManualEntry("History, Playback & Canvas Toggles", "`Ctrl+Z` Undo • `Ctrl+Y` / `Ctrl+Shift+Z` Redo • `Space` Play/Pause • `,` / `.` Prev/Next Frame • `X` Smart Cursor • `H` / `V` Symmetry • `T` 3×3 Preview • `Esc` Clear Selection.")
+        )
+    ),
+    ManualSection(
         categoryIndex = 1,
         heading = "Non-Destructive Floating Selection",
         badge = "v0.6",

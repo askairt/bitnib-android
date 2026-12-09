@@ -84,6 +84,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
@@ -228,29 +230,73 @@ fun StudioScreen(
                                 awaitEachGesture {
                                     var maxPointers = 0
                                     var moved = false
+                                    var hadDown = false
+                                    var stylusActive = false
+                                    var lastStylusX = 0f
+                                    var lastStylusY = 0f
                                     val downTime = System.currentTimeMillis()
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val pressed = event.changes.filter { it.pressed }
                                         if (pressed.isEmpty()) {
-                                            val elapsed = System.currentTimeMillis() - downTime
-                                            if (!moved && elapsed < 260L) {
-                                                if (maxPointers == 2) vm.undo()
-                                                else if (maxPointers >= 3) vm.redo()
+                                            if (hadDown) {
+                                                if (stylusActive) {
+                                                    canvasViewRef?.onStylusUp(lastStylusX, lastStylusY)
+                                                } else {
+                                                    val elapsed = System.currentTimeMillis() - downTime
+                                                    if (!moved && elapsed < 260L) {
+                                                        if (maxPointers == 2) vm.undo()
+                                                        else if (maxPointers >= 3) vm.redo()
+                                                    }
+                                                }
+                                                canvasViewRef?.resetVirtualDragAccum()
+                                            } else {
+                                                val hoverChange = event.changes.firstOrNull()
+                                                val isHoverDevice = hoverChange != null && (
+                                                    hoverChange.type == PointerType.Stylus ||
+                                                        hoverChange.type == PointerType.Eraser ||
+                                                        hoverChange.type == PointerType.Mouse
+                                                    )
+                                                if (event.type == PointerEventType.Exit) {
+                                                    canvasViewRef?.onStylusHoverExit()
+                                                } else if (isHoverDevice &&
+                                                    (event.type == PointerEventType.Enter || event.type == PointerEventType.Move)
+                                                ) {
+                                                    canvasViewRef?.onStylusHover(hoverChange!!.position.x, hoverChange.position.y)
+                                                }
                                             }
-                                            canvasViewRef?.resetVirtualDragAccum()
                                             break
                                         }
+                                        hadDown = true
                                         maxPointers = maxOf(maxPointers, pressed.size)
                                         if (pressed.size == 1 && maxPointers == 1) {
                                             val ch = pressed[0]
-                                            val delta = ch.position - ch.previousPosition
-                                            if (delta.getDistance() > 2f) moved = true
-                                            if (ch.pressed && ch.previousPressed) {
-                                                canvasViewRef?.dragVirtualCursorBy(delta.x, delta.y)
+                                            val isStylus = ch.type == PointerType.Stylus || ch.type == PointerType.Eraser
+                                            if (isStylus) {
+                                                val isEraser = ch.type == PointerType.Eraser
+                                                lastStylusX = ch.position.x
+                                                lastStylusY = ch.position.y
+                                                if (!ch.previousPressed || !stylusActive) {
+                                                    stylusActive = true
+                                                    canvasViewRef?.onStylusDown(ch.position.x, ch.position.y, isEraser)
+                                                } else {
+                                                    canvasViewRef?.onStylusMove(ch.position.x, ch.position.y, isEraser)
+                                                }
+                                                moved = true
+                                                ch.consume()
+                                            } else {
+                                                val delta = ch.position - ch.previousPosition
+                                                if (delta.getDistance() > 2f) moved = true
+                                                if (ch.pressed && ch.previousPressed) {
+                                                    canvasViewRef?.dragVirtualCursorBy(delta.x, delta.y)
+                                                }
+                                                ch.consume()
                                             }
-                                            ch.consume()
                                         } else if (pressed.size >= 2) {
+                                            if (stylusActive) {
+                                                canvasViewRef?.onStylusUp(lastStylusX, lastStylusY)
+                                                stylusActive = false
+                                            }
                                             val p0 = pressed[0].position
                                             val p1 = pressed[1].position
                                             val centroid = (p0 + p1) * 0.5f
