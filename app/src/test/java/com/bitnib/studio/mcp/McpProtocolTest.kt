@@ -444,4 +444,35 @@ class McpProtocolTest {
         assertFalse(JSONObject(extractPalReply).getJSONObject("result").getBoolean("isError"))
         assertEquals(32, target.extractedMaxColors)
     }
+
+    @Test
+    fun initialize_and_discovery_endpoints_expose_version_instructions_and_toolsHash() {
+        val proto = McpProtocol(FakeSpriteTarget(), serverVersion = "0.6.1")
+
+        val initReply = proto.handleJsonRpc("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")!!
+        val initResult = JSONObject(initReply).getJSONObject("result")
+        assertEquals("0.6.1", initResult.getJSONObject("serverInfo").getString("version"))
+        val instructions = initResult.getString("instructions")
+        assertTrue(instructions.contains("tools/list"))
+        assertTrue(instructions.contains("0.6.1"))
+
+        val toolsListReply = proto.handleJsonRpc("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""")!!
+        val toolsArray = JSONObject(toolsListReply).getJSONObject("result").getJSONArray("tools")
+
+        val healthJson = JSONObject(proto.getHealthJson(38421))
+        assertEquals("ok", healthJson.getString("status"))
+        assertEquals("bitnib-android", healthJson.getString("name"))
+        assertEquals("0.6.1", healthJson.getString("version"))
+        assertEquals(38421, healthJson.getInt("port"))
+        assertEquals(toolsArray.length(), healthJson.getInt("toolCount"))
+        val hash = healthJson.getString("toolsHash")
+        assertEquals(12, hash.length)
+        assertTrue(hash.matches(Regex("[0-9a-f]{12}")))
+
+        val toolsJson = JSONObject(proto.getToolsJson())
+        assertEquals("0.6.1", toolsJson.getString("version"))
+        assertEquals(toolsArray.length(), toolsJson.getInt("toolCount"))
+        assertEquals(hash, toolsJson.getString("toolsHash"))
+        assertEquals(toolsArray.length(), toolsJson.getJSONArray("tools").length())
+    }
 }

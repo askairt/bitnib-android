@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Base64
 import java.util.Date
@@ -26,6 +28,7 @@ data class McpLogEntry(
  */
 class McpProtocol(
     private val engine: SpriteCommandTarget,
+    private val serverVersion: String = DEFAULT_SERVER_VERSION,
     private val pngEncoder: (IntArray, Int, Int, Int) -> ByteArray = { pixels, w, h, scale ->
         StorageExporter.encodePngBytes(pixels, w, h, scale)
     },
@@ -36,7 +39,39 @@ class McpProtocol(
     private val _logs = MutableStateFlow<List<McpLogEntry>>(emptyList())
     val logs: StateFlow<List<McpLogEntry>> = _logs.asStateFlow()
 
+    val toolCount: Int by lazy { buildToolsArray().length() }
+
+    val toolsHash: String by lazy { computeToolsHash(buildToolsArray().toString()) }
+
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+    fun getHealthJson(port: Int): String =
+        JSONObject()
+            .put("status", "ok")
+            .put("name", SERVER_NAME)
+            .put("version", serverVersion)
+            .put("port", port)
+            .put("protocol", PROTOCOL_VERSION)
+            .put("toolCount", toolCount)
+            .put("toolsHash", toolsHash)
+            .toString()
+
+    fun getToolsJson(): String =
+        JSONObject()
+            .put("name", SERVER_NAME)
+            .put("version", serverVersion)
+            .put("protocol", PROTOCOL_VERSION)
+            .put("toolCount", toolCount)
+            .put("toolsHash", toolsHash)
+            .put("tools", buildToolsArray())
+            .toString()
+
+    private fun buildInstructions(): String =
+        "Bitnib v$serverVersion ($toolCount tools, hash $toolsHash) is live on device. " +
+            "Always inspect available tools via `tools/list` (or `GET /tools`) to pick up new capabilities. " +
+            "Recommended workflow: 1) Call `get_sprite_info` (or `get_cel_grid`) to inspect dimensions, layers, frames, and palette. " +
+            "2) Prefer `draw_grid` or `draw_image` for fast multi-pixel edits in 1 call. " +
+            "3) Visually verify results with `render_preview` or `export_gif`."
 
     fun clearLogs() {
         _logs.value = emptyList()
@@ -90,10 +125,11 @@ class McpProtocol(
                     .put(
                         "serverInfo",
                         JSONObject()
-                            .put("name", "bitnib-android")
-                            .put("version", "0.5.0")
+                            .put("name", SERVER_NAME)
+                            .put("version", serverVersion)
                     )
-                appendLog("initialize", "Client connected ($clientProto)", true)
+                    .put("instructions", buildInstructions())
+                appendLog("initialize", "Client connected ($clientProto · v$serverVersion)", true)
                 successResponse(id, result)
             }
 
@@ -750,6 +786,20 @@ class McpProtocol(
 
     companion object {
         const val PROTOCOL_VERSION = "2025-03-26"
+        const val SERVER_NAME = "bitnib-android"
+        const val DEFAULT_SERVER_VERSION = "0.6.0"
+
+        private fun computeToolsHash(serializedTools: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(serializedTools.toByteArray(StandardCharsets.UTF_8))
+            val sb = StringBuilder(12)
+            for (i in 0 until 6) {
+                val b = digest[i].toInt() and 0xFF
+                sb.append(Character.forDigit((b ushr 4) and 0xF, 16))
+                sb.append(Character.forDigit(b and 0xF, 16))
+            }
+            return sb.toString()
+        }
 
         fun parseHexColor(hex: String): Int {
             val clean = hex.trim().removePrefix("#")

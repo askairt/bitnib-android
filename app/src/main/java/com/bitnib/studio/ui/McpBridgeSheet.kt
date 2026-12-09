@@ -270,13 +270,17 @@ private fun buildTermuxAgentPrompt(port: Int, token: String): String {
     } else {
         ""
     }
+    val toolCount = McpBridgeService.protocol.toolCount
     val config = buildTermuxMcpConfig(port, token)
     return """
 You are connected to **Bitnib**, an on-device Android pixel art studio running a live Streamable HTTP MCP server on localhost.
 
 ## 1. Bitnib MCP Server
 - Endpoint: `http://127.0.0.1:$port/mcp` (Streamable HTTP, MCP `2025-03-26`)
-- Health check: `curl -s ${curlAuth}http://127.0.0.1:$port/health`
+- Health check (includes version, `toolCount`, and `toolsHash`):
+  `curl -s ${curlAuth}http://127.0.0.1:$port/health`
+- Live tool schemas JSON:
+  `curl -s ${curlAuth}http://127.0.0.1:$port/tools | jq '.tools[].name'`
 $authLine
 
 MCP config JSON:
@@ -294,7 +298,8 @@ $config
 - Optional shared folder access (`~/storage/documents`):
   `termux-setup-storage`
 
-## 3. Available Bitnib MCP Tools (50 Tools)
+## 3. Available Bitnib MCP Tools ($toolCount Tools)
+> **Live discovery:** Always call `tools/list` on `/mcp` (or `GET /tools`) to see all current parameters and newly added tools after Bitnib updates.
 - Inspection & canvas: `get_sprite_info`, `get_cel_grid`, `new_sprite`, `resize_canvas` (with 9-point `anchorX`/`anchorY`), `crop_to_selection`, `trim_canvas`, `upscale_2x_epx`, `convert_color_mode`, `render_preview` (base64 PNG)
 - Fast grid / image drawing: `draw_grid` (ASCII rows + palette map), `draw_image` (base64 PNG blit)
 - Drawing & selection: `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `apply_outline`, `replace_color`, `set_selection`, `magic_wand_select`, `lasso_select`, `flip_selection`
@@ -303,7 +308,7 @@ $config
 - Export & history: `export_gif` (animated GIF89a), `export_sprite_sheet`, `undo`, `redo`
 
 ## 4. Workflow
-1. Call `get_sprite_info` (or `get_cel_grid`) to inspect dimensions, layers, frames, and existing pixels.
+1. Call `tools/list` (or `GET /tools`) at session start so you always have the latest Bitnib tool definitions, then call `get_sprite_info` (or `get_cel_grid`) to inspect dimensions, layers, frames, and existing pixels.
 2. Prefer `draw_grid` for whole sprites/frames (1 call instead of many `draw_pixels` calls).
 3. Call `render_preview` (or `export_gif` for animations) to visually verify your work.
     """.trimIndent()

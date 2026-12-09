@@ -49,6 +49,8 @@ Clean-room, phone-first Android-native pixel art studio built with **Kotlin + Je
 
 Bitnib runs a **Streamable HTTP MCP (`2025-03-26`)** server bound strictly to `127.0.0.1` (default port `38421`, optional Bearer token) inside an Android `dataSync` Foreground Service—so **Termux does not need root, ADB, or custom bridge binaries**.
 
+- **Automatic Tool Discovery**: `initialize` returns the live `serverInfo.version` (`BuildConfig.VERSION_NAME`) and MCP `instructions` directing clients to call `tools/list`; `GET /health` reports `version`, `toolCount`, and `toolsHash`, and `GET /tools` returns the full live tool schema catalog for quick Termux checks.
+
 ### Available MCP Tools
 - **Inspection & Canvas:** `get_sprite_info`, `get_cel_grid` (ASCII grid + color legend), `new_sprite`, `resize_canvas` (9-point `anchorX`/`anchorY`), `crop_to_selection`, `trim_canvas`, `upscale_2x_epx`, `convert_color_mode`, `render_preview` (base64 PNG)
 - **Fast Grid / Image Drawing:** `draw_grid` (1-call ASCII rows + palette map), `draw_image` (base64 PNG blit)

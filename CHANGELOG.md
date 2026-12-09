@@ -21,8 +21,9 @@ All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this f
   - Added persistent custom palette presets (`PaletteCodec` -> `custom_palettes.json`) with **`Save Preset`** dialog and delete `×` chips.
 - **In-App Deep User Manual**:
   - Added `ManualSheet` (`⋮ → User Manual & Guide`) with live keyword search and 5 categorized guide tabs (`Touch & Tools`, `Selection & Float`, `Layers & Timeline`, `Color & Canvas`, `Files & MCP`).
-- **Termux MCP Bridge (`50 Tools`)**:
+- **Termux MCP Bridge (`50 Tools` & Dynamic Discovery)**:
   - Added 8 new MCP tools: `add_group_layer`, `set_layer_parent`, `set_layer_collapsed`, `crop_to_selection`, `trim_canvas`, `move_frame`, `copy_cel`, `extract_palette_from_sprite`, plus `anchorX`/`anchorY` support on `resize_canvas`.
+  - **Dynamic MCP Tool Discovery**: Synced `serverInfo.version` to `BuildConfig.VERSION_NAME`, added MCP `2025-03-26` `instructions` in `initialize` responses, extended `GET /health` with `version`, `toolCount`, and `toolsHash`, added `GET /tools` for live schema inspection, and updated the Termux AI Agent prompt to inspect `tools/list` / `GET /tools` on session start.
 
 ## [0.5.0] - 2026-12-08 (Track B Cel Matrix, Track C Indexed/Palette Studio & Termux MCP v0.5.0 Parity)
 

@@ -100,7 +100,14 @@ class McpHttpServer(
                 method == "GET" && path == "/health" -> {
                     writeHttp(
                         output, 200, "OK", "application/json",
-                        """{"status":"ok","port":$port,"protocol":"${McpProtocol.PROTOCOL_VERSION}"}"""
+                        protocol.getHealthJson(port)
+                    )
+                }
+
+                method == "GET" && path == "/tools" -> {
+                    writeHttp(
+                        output, 200, "OK", "application/json",
+                        protocol.getToolsJson()
                     )
                 }
 
