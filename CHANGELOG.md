@@ -2,6 +2,21 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.9.1] - 2026-12-10 (Bold Cursor & Selection Outlines, Real Pixel Shape Previews & Trailer)
+
+### Improved
+- **Bolder Smart Cursor & Selection Highlight Outlines (`PixelCanvasView.kt`)**:
+  - Replaced GPU-clamped 1px `GL_LINE` outlines with GPU-independent `GL_TRIANGLES` border strips (`drawThickRectBorder` & `drawThickLinesBatch`) featuring a high-contrast dark outer halo + bold inner highlight for:
+    - Smart Cursor / Stylus hover pixel crosshair (`4.2px` halo + `2.5px` coral-orange)
+    - Rectangular marquee selection & drag preview (`3.8px` halo + `2.2px` cyan)
+    - Contoured `Magic Wand` / `Lasso` selected-pixel boundaries (`3.8px` halo + `2.2px` cyan)
+    - Freehand `Lasso` drag polyline preview
+- **Real Pixel-Accurate Shape Previews (`ShapePreviewRasterizer.kt`)**:
+  - `Line`, `Rect`, and `Oval` (`Ellipse`) tools now preview the exact rasterized pixel shape (matching the C++ engine's Bresenham line, rectangle perimeter, and 4-neighbor midpoint oval) using the active **`brushSize` (1px–8px)**, active color, **`SymH`/`SymV`**, and **`Tile`** wrap-around instead of a thin vector bounding box.
+  - Added unit tests in `ShapePreviewRasterizerTest.kt`.
+- **Docs & Media**:
+  - Added the comedy showcase trailer (`docs/media/bitnib-trailer.mp4`) featuring real on-device footage of Smart Cursor drawing, selection floating, 12 themes + live UI Scale, landscape docked workspace, and a live 24-frame bouncing slime animation generated via Termux MCP.
+
 ## [0.9.0] - 2026-12-09 (Landscape Docked Workspace, Sprite Sheet & PNG Layer Importer, Palette Quantizer & UI Scale)
 
 ### Added

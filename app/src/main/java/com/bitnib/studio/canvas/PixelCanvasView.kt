@@ -982,73 +982,199 @@ class PixelCanvasView(
                         }
                     }
                     if (verts.isNotEmpty()) {
-                        drawLinesBatch(verts, 0.22f, 0.74f, 0.97f, 0.95f)
+                        drawThickLinesBatch(verts, 3.8f, 0.04f, 0.05f, 0.08f, 0.65f)
+                        drawThickLinesBatch(verts, 2.2f, 0.22f, 0.74f, 0.97f, 1f)
                     }
                 } else {
                     val sx0 = toNdcX(sel.x.toFloat())
                     val sy0 = toNdcY(sel.y.toFloat())
                     val sx1 = toNdcX((sel.x + sel.w).toFloat())
                     val sy1 = toNdcY((sel.y + sel.h).toFloat())
-                    drawRectOutline(sx0, sy0, sx1, sy1, 0.22f, 0.74f, 0.97f, 0.95f)
+                    drawThickRectBorder(sx0, sy0, sx1, sy1, 3.8f, 0.04f, 0.05f, 0.08f, 0.65f)
+                    drawThickRectBorder(sx0, sy0, sx1, sy1, 2.2f, 0.22f, 0.74f, 0.97f, 1f)
                 }
             }
 
-            // Virtual cursor / hover pixel crosshair
+            // Virtual cursor / hover pixel crosshair (bold GPU-independent border + dark halo)
             if (config.virtualCursor || isHovering) {
                 val cx0 = toNdcX(cursorX.toFloat())
                 val cy0 = toNdcY(cursorY.toFloat())
                 val cx1 = toNdcX((cursorX + 1).toFloat())
                 val cy1 = toNdcY((cursorY + 1).toFloat())
-                drawRectOutline(cx0, cy0, cx1, cy1, 1f, 0.42f, 0.29f, 0.95f)
+                drawThickRectBorder(cx0, cy0, cx1, cy1, 4.2f, 0.04f, 0.05f, 0.08f, 0.65f)
+                drawThickRectBorder(cx0, cy0, cx1, cy1, 2.5f, 1f, 0.42f, 0.29f, 1f)
             }
 
-            // Lasso freehand preview (with closing segment back to start)
+            // Lasso freehand preview (bold polyline + closing segment back to start)
             val lassoCopy = synchronized(lassoPoints) { lassoPoints.toList() }
             if (lassoCopy.size >= 2) {
+                val lassoSegs = ArrayList<Float>((lassoCopy.size - 1) * 4)
                 for (i in 0 until lassoCopy.size - 1) {
                     val p0 = lassoCopy[i]
                     val p1 = lassoCopy[i + 1]
-                    drawLine(
-                        toNdcX(p0.first + 0.5f), toNdcY(p0.second + 0.5f),
-                        toNdcX(p1.first + 0.5f), toNdcY(p1.second + 0.5f),
-                        0.22f, 0.74f, 0.97f, 0.9f
-                    )
+                    lassoSegs.add(toNdcX(p0.first + 0.5f))
+                    lassoSegs.add(toNdcY(p0.second + 0.5f))
+                    lassoSegs.add(toNdcX(p1.first + 0.5f))
+                    lassoSegs.add(toNdcY(p1.second + 0.5f))
                 }
+                drawThickLinesBatch(lassoSegs, 3.8f, 0.04f, 0.05f, 0.08f, 0.65f)
+                drawThickLinesBatch(lassoSegs, 2.2f, 0.22f, 0.74f, 0.97f, 1f)
                 if (lassoCopy.size >= 3) {
                     val first = lassoCopy.first()
                     val last = lassoCopy.last()
-                    drawLine(
+                    val closeSeg = listOf(
                         toNdcX(last.first + 0.5f), toNdcY(last.second + 0.5f),
-                        toNdcX(first.first + 0.5f), toNdcY(first.second + 0.5f),
-                        0.22f, 0.74f, 0.97f, 0.45f
+                        toNdcX(first.first + 0.5f), toNdcY(first.second + 0.5f)
                     )
+                    drawThickLinesBatch(closeSeg, 2.0f, 0.22f, 0.74f, 0.97f, 0.55f)
                 }
             }
 
-            // Shape tool bounding preview
+            // Shape tool preview: real rasterized pixels for Line/Rect/Oval, marquee outline for Select
             val sx = shapeStartX
             val sy = shapeStartY
             val ex = shapeEndX
             val ey = shapeEndY
             if (sx != null && sy != null && ex != null && ey != null) {
-                if (config.tool == CanvasTool.LINE) {
-                    drawLine(
-                        toNdcX(sx + 0.5f), toNdcY(sy + 0.5f),
-                        toNdcX(ex + 0.5f), toNdcY(ey + 0.5f),
-                        0.22f, 0.74f, 0.97f, 0.9f
+                val tool = config.tool
+                if (tool == CanvasTool.LINE || tool == CanvasTool.RECT || tool == CanvasTool.ELLIPSE) {
+                    val previewPts = ShapePreviewRasterizer.rasterize(
+                        tool = tool,
+                        x0 = sx,
+                        y0 = sy,
+                        x1 = ex,
+                        y1 = ey,
+                        brushSize = config.brushSize,
+                        spriteW = spriteW,
+                        spriteH = spriteH,
+                        symH = config.symmetryH,
+                        symV = config.symmetryV,
+                        tiled = config.tiled
                     )
+                    if (previewPts.isNotEmpty()) {
+                        val triVerts = ArrayList<Float>(previewPts.size * 12)
+                        for ((px, py) in previewPts) {
+                            val nx0 = toNdcX(px.toFloat())
+                            val ny0 = toNdcY(py.toFloat())
+                            val nx1 = toNdcX((px + 1).toFloat())
+                            val ny1 = toNdcY((py + 1).toFloat())
+                            triVerts.add(nx0); triVerts.add(ny0)
+                            triVerts.add(nx1); triVerts.add(ny0)
+                            triVerts.add(nx0); triVerts.add(ny1)
+                            triVerts.add(nx1); triVerts.add(ny0)
+                            triVerts.add(nx1); triVerts.add(ny1)
+                            triVerts.add(nx0); triVerts.add(ny1)
+                        }
+                        val col = config.colorArgb
+                        val cr = ((col ushr 16) and 0xFF) / 255f
+                        val cg = ((col ushr 8) and 0xFF) / 255f
+                        val cb = (col and 0xFF) / 255f
+                        drawTrianglesBatch(triVerts, cr, cg, cb, 0.85f)
+                    }
                 } else {
                     val minX = minOf(sx, ex).toFloat()
                     val maxX = (maxOf(sx, ex) + 1).toFloat()
                     val minY = minOf(sy, ey).toFloat()
                     val maxY = (maxOf(sy, ey) + 1).toFloat()
-                    drawRectOutline(
-                        toNdcX(minX), toNdcY(minY),
-                        toNdcX(maxX), toNdcY(maxY),
-                        0.22f, 0.74f, 0.97f, 0.9f
-                    )
+                    val rx0 = toNdcX(minX)
+                    val ry0 = toNdcY(minY)
+                    val rx1 = toNdcX(maxX)
+                    val ry1 = toNdcY(maxY)
+                    drawThickRectBorder(rx0, ry0, rx1, ry1, 3.8f, 0.04f, 0.05f, 0.08f, 0.65f)
+                    drawThickRectBorder(rx0, ry0, rx1, ry1, 2.2f, 0.22f, 0.74f, 0.97f, 1f)
                 }
             }
+        }
+
+        private fun drawTrianglesBatch(coords: List<Float>, r: Float, g: Float, b: Float, a: Float) {
+            if (coords.isEmpty()) return
+            if (batchVerts.capacity() < coords.size) {
+                batchVerts = ByteBuffer.allocateDirect(coords.size * 4)
+                    .order(ByteOrder.nativeOrder())
+                    .asFloatBuffer()
+            }
+            batchVerts.clear()
+            for (v in coords) batchVerts.put(v)
+            batchVerts.flip()
+            GLES20.glUseProgram(colorProgram)
+            val posLoc = GLES20.glGetAttribLocation(colorProgram, "aPos")
+            GLES20.glVertexAttribPointer(posLoc, 2, GLES20.GL_FLOAT, false, 8, batchVerts)
+            GLES20.glEnableVertexAttribArray(posLoc)
+            GLES20.glUniform4f(GLES20.glGetUniformLocation(colorProgram, "uColor"), r, g, b, a)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, coords.size / 2)
+        }
+
+        private fun drawThickRectBorder(
+            x0: Float, y0: Float, x1: Float, y1: Float,
+            thicknessPx: Float,
+            r: Float, g: Float, b: Float, a: Float
+        ) {
+            val minX = minOf(x0, x1)
+            val maxX = maxOf(x0, x1)
+            val minY = minOf(y0, y1)
+            val maxY = maxOf(y0, y1)
+            val tx = (thicknessPx / viewW.coerceAtLeast(1)) * 2f
+            val ty = (thicknessPx / viewH.coerceAtLeast(1)) * 2f
+            val hTx = tx * 0.5f
+            val hTy = ty * 0.5f
+
+            fun addQuad(verts: ArrayList<Float>, qx0: Float, qy0: Float, qx1: Float, qy1: Float) {
+                verts.add(qx0); verts.add(qy0)
+                verts.add(qx1); verts.add(qy0)
+                verts.add(qx0); verts.add(qy1)
+                verts.add(qx1); verts.add(qy0)
+                verts.add(qx1); verts.add(qy1)
+                verts.add(qx0); verts.add(qy1)
+            }
+
+            val verts = ArrayList<Float>(48)
+            // Top, Bottom, Left, Right border strips
+            addQuad(verts, minX - hTx, maxY - hTy, maxX + hTx, maxY + hTy)
+            addQuad(verts, minX - hTx, minY - hTy, maxX + hTx, minY + hTy)
+            addQuad(verts, minX - hTx, minY - hTy, minX + hTx, maxY + hTy)
+            addQuad(verts, maxX - hTx, minY - hTy, maxX + hTx, maxY + hTy)
+            drawTrianglesBatch(verts, r, g, b, a)
+        }
+
+        private fun drawThickLinesBatch(
+            segCoords: List<Float>,
+            thicknessPx: Float,
+            r: Float, g: Float, b: Float, a: Float
+        ) {
+            if (segCoords.size < 4) return
+            val vw = viewW.coerceAtLeast(1).toFloat()
+            val vh = viewH.coerceAtLeast(1).toFloat()
+            val triVerts = ArrayList<Float>((segCoords.size / 4) * 12)
+            var i = 0
+            while (i + 3 < segCoords.size) {
+                val x0 = segCoords[i]
+                val y0 = segCoords[i + 1]
+                val x1 = segCoords[i + 2]
+                val y1 = segCoords[i + 3]
+                val dxPx = (x1 - x0) * (vw * 0.5f)
+                val dyPx = (y1 - y0) * (vh * 0.5f)
+                val len = hypot(dxPx.toDouble(), dyPx.toDouble()).toFloat()
+                if (len > 1e-4f) {
+                    val nxPx = (-dyPx / len) * (thicknessPx * 0.5f)
+                    val nyPx = (dxPx / len) * (thicknessPx * 0.5f)
+                    val ox = nxPx / (vw * 0.5f)
+                    val oy = nyPx / (vh * 0.5f)
+
+                    val ax = x0 + ox; val ay = y0 + oy
+                    val bx = x0 - ox; val by = y0 - oy
+                    val cx = x1 + ox; val cy = y1 + oy
+                    val dx = x1 - ox; val dy = y1 - oy
+
+                    triVerts.add(ax); triVerts.add(ay)
+                    triVerts.add(bx); triVerts.add(by)
+                    triVerts.add(cx); triVerts.add(cy)
+                    triVerts.add(bx); triVerts.add(by)
+                    triVerts.add(dx); triVerts.add(dy)
+                    triVerts.add(cx); triVerts.add(cy)
+                }
+                i += 4
+            }
+            drawTrianglesBatch(triVerts, r, g, b, a)
         }
 
         private fun drawLinesBatch(coords: List<Float>, r: Float, g: Float, b: Float, a: Float) {
