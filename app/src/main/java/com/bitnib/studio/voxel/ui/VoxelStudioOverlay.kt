@@ -36,11 +36,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bitnib.studio.ui.QuickTogglePill
 import com.bitnib.studio.ui.StudioColors
 import com.bitnib.studio.voxel.AxisLock
+import com.bitnib.studio.voxel.BrushShape
 import com.bitnib.studio.voxel.CameraPreset
 import com.bitnib.studio.voxel.VoxelColor
 import com.bitnib.studio.voxel.VoxelCursorMode
@@ -60,14 +62,14 @@ fun VoxelStudioOverlay(
     onToggleMode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val resync: () -> Unit = { canvasView?.resyncCursor() }
+
     Box(modifier.fillMaxSize()) {
         TopHudBar(vm, canvasView, onToggleMode)
-        AxisPanel(vm)
+        TopRightPanel(vm, resync)
         CameraPresetStrip(vm, canvasView)
         ThumbActionGrid(vm, canvasView, drawButtonsOnLeft, isWideWorkspace)
-        if (vm.ySliceEnabled) {
-            YSliceStepperPill(vm, canvasView, drawButtonsOnLeft, isWideWorkspace)
-        }
+        FloatingControlColumn(vm, canvasView, drawButtonsOnLeft, isWideWorkspace)
         PaletteStrip(vm)
         vm.statusMessage?.let { message -> StatusPill(message) }
     }
@@ -77,6 +79,18 @@ fun VoxelStudioOverlay(
             delay(STATUS_VISIBLE_MS)
             vm.clearStatus()
         }
+    }
+
+    if (vm.showMaterialSheet) {
+        VoxelMaterialSheet(vm) { vm.closeMaterialSheet() }
+    }
+
+    if (vm.showExtrude2DDialog) {
+        Extrude2DTo3DDialog(
+            vm = vm,
+            onDismiss = { vm.closeExtrude2DDialog() },
+            onImported = { resync() }
+        )
     }
 }
 
@@ -139,9 +153,15 @@ private fun BoxScope.TopHudBar(
                 .fillMaxWidth()
                 .padding(start = 8.dp, end = 8.dp, bottom = 4.dp)
         ) {
+            // The active swatch is the material editor's front door.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { vm.openMaterialSheet() }
+                    .padding(end = 4.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -186,8 +206,13 @@ private fun BoxScope.TopHudBar(
     }
 }
 
+/**
+ * Right-hand column: the orientation gizmo on top, then the mirror and axis
+ * locks. Stacking them in one column means the cube's expandable preset grid
+ * pushes the pills down instead of drawing over them.
+ */
 @Composable
-private fun BoxScope.AxisPanel(vm: VoxelViewModel) {
+private fun BoxScope.TopRightPanel(vm: VoxelViewModel, onReticleResync: () -> Unit) {
     val nextAxis = when (vm.axisLock) {
         AxisLock.NONE -> AxisLock.X
         AxisLock.X -> AxisLock.Y
@@ -196,11 +221,12 @@ private fun BoxScope.AxisPanel(vm: VoxelViewModel) {
     }
     Column(
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
             .align(Alignment.TopEnd)
-            .padding(top = 92.dp, end = 8.dp)
+            .padding(top = TOP_RIGHT_TOP_INSET, end = 8.dp)
     ) {
+        VoxelCameraCube(vm = vm, onReticleResync = onReticleResync)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             HudButton(
                 label = "SX",
@@ -224,7 +250,7 @@ private fun BoxScope.AxisPanel(vm: VoxelViewModel) {
         HudButton(
             label = "Axis",
             active = vm.axisLock != AxisLock.NONE,
-                onClick = { vm.toggleAxisLock(nextAxis) },
+            onClick = { vm.toggleAxisLock(nextAxis) },
             sublabel = vm.axisLock.name,
             modifier = Modifier
                 .heightIn(min = 44.dp)
@@ -249,7 +275,7 @@ private fun BoxScope.CameraPresetStrip(vm: VoxelViewModel, canvasView: VoxelCanv
                 active = vm.cameraPreset == preset,
                 onClick = {
                     vm.applyCameraPreset(preset)
-                    canvasView?.setCameraPreset(preset)
+                    canvasView?.resyncCursor()
                 },
                 modifier = Modifier
                     .heightIn(min = 44.dp)
@@ -259,6 +285,11 @@ private fun BoxScope.CameraPresetStrip(vm: VoxelViewModel, canvasView: VoxelCanv
     }
 }
 
+/**
+ * Two rows of five: every tool in the Phase 2 set plus the cursor mode and the
+ * Y-Slice lock. Five per row keeps each cell ~74 dp wide at 411 dp, so nothing
+ * clips even at the 1.25x UI scale.
+ */
 @Composable
 private fun BoxScope.ThumbActionGrid(
     vm: VoxelViewModel,
@@ -282,25 +313,19 @@ private fun BoxScope.ThumbActionGrid(
             horizontalArrangement = Arrangement.spacedBy(cellGap),
             modifier = Modifier.fillMaxWidth()
         ) {
-            HudButton(
-                label = if (vm.tool == VoxelToolKind.EYEDROPPER) "Pick" else "Attach",
-                active = vm.tool != VoxelToolKind.CARVE,
-                onClick = {
-                    if (vm.tool == VoxelToolKind.EYEDROPPER) canvasView?.performEyedropperAction()
-                    else canvasView?.performPrimaryAction()
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(cellHeight)
-            )
-            HudButton(
-                label = "Carve",
-                active = vm.tool == VoxelToolKind.CARVE,
-                onClick = { canvasView?.performCarveAction() },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(cellHeight)
-            )
+            ToolButton(vm, VoxelToolKind.ATTACH, cellHeight, Modifier.weight(1f))
+            ToolButton(vm, VoxelToolKind.CARVE, cellHeight, Modifier.weight(1f))
+            ToolButton(vm, VoxelToolKind.PAINT, cellHeight, Modifier.weight(1f))
+            ToolButton(vm, VoxelToolKind.BOX, cellHeight, Modifier.weight(1f))
+            ToolButton(vm, VoxelToolKind.LINE, cellHeight, Modifier.weight(1f))
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(cellGap),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            ToolButton(vm, VoxelToolKind.EXTRUDE_FACE, cellHeight, Modifier.weight(1f))
+            ToolButton(vm, VoxelToolKind.FLOOD_FILL, cellHeight, Modifier.weight(1f))
+            ToolButton(vm, VoxelToolKind.EYEDROPPER, cellHeight, Modifier.weight(1f))
             HudButton(
                 label = if (vm.cursorMode == VoxelCursorMode.SMART_CURSOR) "Smart" else "Orbit",
                 active = vm.cursorMode == VoxelCursorMode.SMART_CURSOR,
@@ -309,11 +334,6 @@ private fun BoxScope.ThumbActionGrid(
                     .weight(1f)
                     .height(cellHeight)
             )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(cellGap),
-            modifier = Modifier.fillMaxWidth()
-        ) {
             HudButton(
                 label = "Y-Lock",
                 active = vm.ySliceEnabled,
@@ -326,40 +346,40 @@ private fun BoxScope.ThumbActionGrid(
                     .weight(1f)
                     .height(cellHeight)
             )
-            HudButton(
-                label = "Paint",
-                active = vm.tool == VoxelToolKind.PAINT,
-                onClick = { vm.selectTool(VoxelToolKind.PAINT) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(cellHeight)
-            )
-            HudButton(
-                label = "Pick",
-                active = vm.tool == VoxelToolKind.EYEDROPPER,
-                onClick = { vm.selectTool(VoxelToolKind.EYEDROPPER) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(cellHeight)
-            )
         }
     }
 }
 
+@Composable
+private fun ToolButton(
+    vm: VoxelViewModel,
+    kind: VoxelToolKind,
+    cellHeight: Dp,
+    modifier: Modifier
+) {
+    HudButton(
+        label = kind.label,
+        active = vm.tool == kind,
+        onClick = { vm.selectTool(kind) },
+        modifier = modifier.height(cellHeight)
+    )
+}
+
 /**
- * Floats above the thumb grid instead of growing it. Both rows of the grid keep
- * their bounds whichever way Y-Lock is toggled, so muscle memory keeps working.
+ * Floating controls above the thumb grid: per-tool options first, then the
+ * Y-Slice stepper. The grid's own bounds never change, so muscle memory and the
+ * thumb-reach geometry stay put whichever tool is active.
  */
 @Composable
-private fun BoxScope.YSliceStepperPill(
+private fun BoxScope.FloatingControlColumn(
     vm: VoxelViewModel,
     canvasView: VoxelCanvasView?,
     drawButtonsOnLeft: Boolean,
     isWideWorkspace: Boolean
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Column(
+        horizontalAlignment = if (drawButtonsOnLeft) Alignment.Start else Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier
             .align(if (drawButtonsOnLeft) Alignment.BottomStart else Alignment.BottomEnd)
             .padding(
@@ -367,6 +387,88 @@ private fun BoxScope.YSliceStepperPill(
                 end = 8.dp,
                 bottom = thumbBottomInset(isWideWorkspace) + thumbGridHeight(isWideWorkspace) + 8.dp
             )
+    ) {
+        ToolOptionsBar(vm, canvasView)
+        if (vm.ySliceEnabled) {
+            YSliceStepperPill(vm, canvasView)
+        }
+    }
+}
+
+@Composable
+private fun ToolOptionsBar(vm: VoxelViewModel, canvasView: VoxelCanvasView?) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .widthIn(max = 360.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(StudioColors.Panel.copy(alpha = 0.92f))
+            .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .horizontalScroll(rememberScrollState())
+    ) {
+        // First in the row so it stays visible if the row ever has to scroll.
+        HudButton(
+            label = "2D\u21923D",
+            active = false,
+            onClick = { vm.openExtrude2DDialog() },
+            modifier = Modifier.size(width = 64.dp, height = 44.dp)
+        )
+        if (vm.tool == VoxelToolKind.BOX) {
+            HudButton(
+                label = if (vm.boxHollow) "Hollow" else "Filled",
+                active = vm.boxHollow,
+                onClick = { vm.toggleBoxHollow() },
+                modifier = Modifier.size(width = 60.dp, height = 44.dp)
+            )
+        }
+        if (vm.tool.isAnchored && vm.anchor != null) {
+            HudButton(
+                label = "Cancel",
+                active = true,
+                onClick = {
+                    vm.clearAnchor()
+                    canvasView?.resyncCursor()
+                },
+                modifier = Modifier.size(width = 60.dp, height = 44.dp)
+            )
+        }
+        if (vm.tool.usesBrush) {
+            HudButton(
+                label = if (vm.brushShape == BrushShape.SPHERE) "Sph" else "Cube",
+                active = vm.brushShape == BrushShape.SPHERE,
+                onClick = { vm.cycleBrushShape() },
+                modifier = Modifier.size(44.dp)
+            )
+            HudButton(
+                label = "-",
+                active = false,
+                onClick = { vm.nudgeBrushSize(-1) },
+                modifier = Modifier.size(44.dp)
+            )
+            HudButton(
+                label = "B${vm.brushSize}",
+                active = false,
+                onClick = { vm.cycleBrushSize() },
+                modifier = Modifier.size(44.dp)
+            )
+            HudButton(
+                label = "+",
+                active = false,
+                onClick = { vm.nudgeBrushSize(1) },
+                modifier = Modifier.size(44.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun YSliceStepperPill(vm: VoxelViewModel, canvasView: VoxelCanvasView?) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(StudioColors.Panel.copy(alpha = 0.92f))
             .border(1.dp, StudioColors.AccentPrimary, RoundedCornerShape(10.dp))
@@ -415,24 +517,27 @@ private fun BoxScope.PaletteStrip(vm: VoxelViewModel) {
     val listState = rememberLazyListState()
     LaunchedEffect(vm.activeSlot) { listState.animateScrollToItem(vm.activeSlot - 1) }
 
-    Column(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .fillMaxWidth()
             .height(52.dp)
             .background(StudioColors.Panel.copy(alpha = 0.92f))
     ) {
-        Box(
+        HudButton(
+            label = "Mat",
+            active = vm.showMaterialSheet,
+            onClick = { vm.openMaterialSheet() },
             modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(StudioColors.Border)
+                .padding(start = 6.dp)
+                .size(width = 48.dp, height = 44.dp)
         )
         LazyRow(
             state = listState,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            contentPadding = PaddingValues(horizontal = 8.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -560,8 +665,9 @@ private fun HudIconButton(
     }
 }
 
+/** Shared HUD chip: also used by the camera cube and the Phase 2 sheets. */
 @Composable
-private fun HudButton(
+internal fun HudButton(
     label: String,
     active: Boolean,
     onClick: () -> Unit,
@@ -616,5 +722,8 @@ private fun QuickPill(label: String, active: Boolean, onClick: () -> Unit) {
         QuickTogglePill(label, active, onClick)
     }
 }
+
+/** Clears the two-row top bar so the gizmo never draws over the volume chips. */
+private val TOP_RIGHT_TOP_INSET = 92.dp
 
 private const val STATUS_VISIBLE_MS = 2200L

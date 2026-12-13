@@ -40,9 +40,21 @@ VoxelRayHit raycastYSlicePlane(const VoxelVolume& volume,
 
     const float hitX = originX + dirX * t;
     const float hitZ = originZ + dirZ * t;
-    const int cellX = static_cast<int>(std::floor(hitX));
-    const int cellZ = static_cast<int>(std::floor(hitZ));
-    if (cellX < 0 || cellZ < 0 || cellX >= volume.width() || cellZ >= volume.depth()) return result;
+    // Right after Clear the volume is empty, so this plane is the only target
+    // left. A ray aimed at the ground grid can cross it just outside the
+    // footprint (the Iso framing lands the screen centre a fraction of a voxel
+    // past the corner), and throwing that hit away made the very next tap do
+    // nothing. Snap into the footprint instead, but only for rays that point at
+    // the volume in the first place: a ray crossing more than one volume width
+    // away is a genuine miss.
+    if (hitX < -static_cast<float>(volume.width()) ||
+        hitX > static_cast<float>(volume.width()) * 2.0f ||
+        hitZ < -static_cast<float>(volume.depth()) ||
+        hitZ > static_cast<float>(volume.depth()) * 2.0f) {
+        return result;
+    }
+    const int cellX = std::clamp(static_cast<int>(std::floor(hitX)), 0, volume.width() - 1);
+    const int cellZ = std::clamp(static_cast<int>(std::floor(hitZ)), 0, volume.depth() - 1);
 
     result.hit = true;
     result.isGroundPlane = true;

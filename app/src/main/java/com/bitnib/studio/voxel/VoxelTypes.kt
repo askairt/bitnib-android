@@ -15,23 +15,61 @@ enum class VoxelMaterialType(val nativeId: Int, val badge: String) {
     }
 }
 
-enum class VoxelToolKind(val nativeId: Int, val label: String) {
-    ATTACH(0, "Attach"),
-    CARVE(1, "Carve"),
-    PAINT(2, "Paint"),
-    EYEDROPPER(3, "Pick");
+enum class VoxelToolKind(val nativeId: Int, val label: String, val shortcut: String) {
+    ATTACH(0, "Attach", "A"),
+    CARVE(1, "Carve", "C"),
+    PAINT(2, "Paint", "P"),
+    EYEDROPPER(3, "Pick", "I"),
+    BOX(4, "Box", "B"),
+    LINE(5, "Line", "L"),
+    EXTRUDE_FACE(6, "Extrd", "E"),
+    FLOOD_FILL(7, "Fill", "F");
+
+    /** Tools that commit on the second anchored tap instead of on a single tap. */
+    val isAnchored: Boolean get() = this == BOX || this == LINE
+
+    /** Freehand tools the brush radius applies to. */
+    val usesBrush: Boolean get() = this == ATTACH || this == CARVE || this == PAINT
 
     companion object {
         fun fromNativeId(id: Int): VoxelToolKind = entries.firstOrNull { it.nativeId == id } ?: ATTACH
+
+        /** Tools offered on the thumb grid, in HUD order. */
+        val hudOrder: List<VoxelToolKind> = entries
     }
+}
+
+enum class BrushShape(val label: String) {
+    CUBE("Cube"),
+    SPHERE("Sphere")
+}
+
+/** Axis a 2D sprite is extruded along. */
+enum class SpriteExtrudeAxis(val label: String, val nativeId: Int) {
+    /** Standing upright on `y = 0`, extruded along Z. */
+    UPRIGHT_Z("Upright Z", 2),
+
+    /** Flat relief on `y = 0`, extruded along Y. */
+    FLAT_Y("Flat Y", 1)
+}
+
+enum class SpriteExtrudeMode(val label: String) {
+    /** One depth pass of the active frame's composite. */
+    EXTRUDE("Extrude"),
+
+    /** Every visible frame becomes its own slice. */
+    LAYER_STACK("Layer Stack")
 }
 
 enum class CameraPreset(val label: String) {
     ISO("Iso"),
     FRONT("Front"),
+    BACK("Back"),
+    LEFT("Left"),
+    RIGHT("Right"),
     TOP("Top"),
-    SIDE("Side"),
-    FIT("Fit"),
+    BOTTOM("Btm"),
+    FIT("Fit");
 }
 
 /**

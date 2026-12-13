@@ -208,9 +208,14 @@ object VoxelNativeEngine {
         symmetryY: Boolean,
         symmetryZ: Boolean,
         ySliceLock: Boolean,
-        ySliceLevel: Int
+        ySliceLevel: Int,
+        brushSize: Int = 1,
+        brushSphere: Boolean = false
     ): Int {
-        val changed = nativeAttach(x, y, z, slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel)
+        val changed = nativeAttach(
+            x, y, z, slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel,
+            brushSize, brushSphere
+        )
         if (changed > 0) syncRevision()
         return changed
     }
@@ -223,9 +228,14 @@ object VoxelNativeEngine {
         symmetryY: Boolean,
         symmetryZ: Boolean,
         ySliceLock: Boolean,
-        ySliceLevel: Int
+        ySliceLevel: Int,
+        brushSize: Int = 1,
+        brushSphere: Boolean = false
     ): Int {
-        val changed = nativeCarve(x, y, z, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel)
+        val changed = nativeCarve(
+            x, y, z, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel,
+            brushSize, brushSphere
+        )
         if (changed > 0) syncRevision()
         return changed
     }
@@ -239,11 +249,134 @@ object VoxelNativeEngine {
         symmetryY: Boolean,
         symmetryZ: Boolean,
         ySliceLock: Boolean,
-        ySliceLevel: Int
+        ySliceLevel: Int,
+        brushSize: Int = 1,
+        brushSphere: Boolean = false
     ): Int {
-        val changed = nativePaint(x, y, z, slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel)
+        val changed = nativePaint(
+            x, y, z, slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel,
+            brushSize, brushSphere
+        )
         if (changed > 0) syncRevision()
         return changed
+    }
+
+    /**
+     * Inclusive two-corner box. `hollow` keeps only the six boundary walls.
+     * The whole box is one Undo step.
+     */
+    fun box(
+        x0: Int, y0: Int, z0: Int,
+        x1: Int, y1: Int, z1: Int,
+        slot: Int,
+        hollow: Boolean,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
+        ySliceLevel: Int
+    ): Int {
+        val changed = nativeBox(
+            x0, y0, z0, x1, y1, z1, slot, hollow,
+            symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel
+        )
+        if (changed > 0) syncRevision()
+        return changed
+    }
+
+    fun line(
+        x0: Int, y0: Int, z0: Int,
+        x1: Int, y1: Int, z1: Int,
+        slot: Int,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
+        ySliceLevel: Int
+    ): Int {
+        val changed = nativeLine(
+            x0, y0, z0, x1, y1, z1, slot,
+            symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel
+        )
+        if (changed > 0) syncRevision()
+        return changed
+    }
+
+    /** Extrudes the coplanar matching region one layer along the hit face normal. */
+    fun extrudeFace(
+        x: Int, y: Int, z: Int,
+        normalX: Int, normalY: Int, normalZ: Int,
+        slot: Int,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
+        ySliceLevel: Int
+    ): Int {
+        val changed = nativeExtrudeFace(
+            x, y, z, normalX, normalY, normalZ, slot,
+            symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel
+        )
+        if (changed > 0) syncRevision()
+        return changed
+    }
+
+    /** 3D 6-connected region replace of the seed's palette slot. */
+    fun floodFill(
+        x: Int, y: Int, z: Int,
+        slot: Int,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
+        ySliceLevel: Int
+    ): Int {
+        val changed = nativeFloodFill(
+            x, y, z, slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel
+        )
+        if (changed > 0) syncRevision()
+        return changed
+    }
+
+    /**
+     * Stamps a 2D sprite into the volume. [rgbaFrames] is `frameCount` frames of
+     * `srcWidth * srcHeight` RGBA values in the sprite engine's 0xAABBGGRR
+     * packing, the same one the palette uses.
+     */
+    fun extrude2D(
+        rgbaFrames: IntArray,
+        srcWidth: Int,
+        srcHeight: Int,
+        frameCount: Int,
+        axisNativeId: Int,
+        modeNativeId: Int,
+        depth: Int,
+        sliceThickness: Int,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
+        ySliceLevel: Int
+    ): Int {
+        val changed = nativeExtrude2D(
+            rgbaFrames, srcWidth, srcHeight, frameCount, axisNativeId, modeNativeId,
+            depth, sliceThickness, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel
+        )
+        // The import can take palette entries even when no cell changed, so the
+        // LUT is re-synced unconditionally.
+        syncRevision()
+        return changed
+    }
+
+    /**
+     * Maps RGBA values to palette slots, writing entries for colours the palette
+     * cannot already represent. Returns the slot per input colour, 0 for
+     * transparent values.
+     */
+    fun quantizeColors(colors: IntArray): IntArray {
+        val slots = nativeQuantizeColors(colors)
+        syncRevision()
+        return slots
     }
 
     fun eyedropper(x: Int, y: Int, z: Int): Int = nativeEyedropper(x, y, z)
@@ -311,7 +444,9 @@ object VoxelNativeEngine {
         symmetryY: Boolean,
         symmetryZ: Boolean,
         ySliceLock: Boolean,
-        ySliceLevel: Int
+        ySliceLevel: Int,
+        brushSize: Int,
+        brushSphere: Boolean
     ): Int
     private external fun nativeCarve(
         x: Int,
@@ -321,7 +456,9 @@ object VoxelNativeEngine {
         symmetryY: Boolean,
         symmetryZ: Boolean,
         ySliceLock: Boolean,
-        ySliceLevel: Int
+        ySliceLevel: Int,
+        brushSize: Int,
+        brushSphere: Boolean
     ): Int
     private external fun nativePaint(
         x: Int,
@@ -332,8 +469,80 @@ object VoxelNativeEngine {
         symmetryY: Boolean,
         symmetryZ: Boolean,
         ySliceLock: Boolean,
+        ySliceLevel: Int,
+        brushSize: Int,
+        brushSphere: Boolean
+    ): Int
+    private external fun nativeBox(
+        x0: Int,
+        y0: Int,
+        z0: Int,
+        x1: Int,
+        y1: Int,
+        z1: Int,
+        slot: Int,
+        hollow: Boolean,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
         ySliceLevel: Int
     ): Int
+    private external fun nativeLine(
+        x0: Int,
+        y0: Int,
+        z0: Int,
+        x1: Int,
+        y1: Int,
+        z1: Int,
+        slot: Int,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
+        ySliceLevel: Int
+    ): Int
+    private external fun nativeExtrudeFace(
+        x: Int,
+        y: Int,
+        z: Int,
+        normalX: Int,
+        normalY: Int,
+        normalZ: Int,
+        slot: Int,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
+        ySliceLevel: Int
+    ): Int
+    private external fun nativeFloodFill(
+        x: Int,
+        y: Int,
+        z: Int,
+        slot: Int,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
+        ySliceLevel: Int
+    ): Int
+    private external fun nativeExtrude2D(
+        rgbaFrames: IntArray,
+        srcWidth: Int,
+        srcHeight: Int,
+        frameCount: Int,
+        axis: Int,
+        mode: Int,
+        depth: Int,
+        sliceThickness: Int,
+        symmetryX: Boolean,
+        symmetryY: Boolean,
+        symmetryZ: Boolean,
+        ySliceLock: Boolean,
+        ySliceLevel: Int
+    ): Int
+    private external fun nativeQuantizeColors(colors: IntArray): IntArray
     private external fun nativeEyedropper(x: Int, y: Int, z: Int): Int
     private external fun nativeUndo(): Boolean
     private external fun nativeRedo(): Boolean

@@ -5,9 +5,11 @@ import android.opengl.EGLExt
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.view.MotionEvent
+import com.bitnib.studio.voxel.AxisLock
 import com.bitnib.studio.voxel.CameraPreset
 import com.bitnib.studio.voxel.ChunkMeshData
 import com.bitnib.studio.voxel.Vec3
+import com.bitnib.studio.voxel.VoxelBox
 import com.bitnib.studio.voxel.VoxelCell
 import com.bitnib.studio.voxel.VoxelColor
 import com.bitnib.studio.voxel.VoxelCursorMode
@@ -107,21 +109,6 @@ class VoxelCanvasView(
         refreshReticle()
     }
 
-    fun performCarveAction() {
-        vm.performCarve()
-        refreshReticle()
-    }
-
-    fun performEyedropperAction() {
-        vm.performEyedropper()
-        refreshReticle()
-    }
-
-    fun setCameraPreset(preset: CameraPreset) {
-        vm.applyCameraPreset(preset)
-        refreshReticle()
-    }
-
     /**
      * Re-raycasts the reticle at its current screen position. The HUD calls this
      * after any action that changes the volume underneath the cursor, so the
@@ -154,6 +141,14 @@ class VoxelCanvasView(
             resources.displayMetrics.density
         )
         val ndc = VoxelGestures.reticleNdc(xPx, yPx, viewportWidthPx, viewportHeightPx, clearance)
+        reticleNdcX = ndc[0]
+        reticleNdcY = ndc[1]
+        reticlePlaced = true
+        refreshReticle()
+    }
+
+    private fun moveReticleDirectTo(xPx: Float, yPx: Float) {
+        val ndc = VoxelGestures.directTapNdc(xPx, yPx, viewportWidthPx, viewportHeightPx)
         reticleNdcX = ndc[0]
         reticleNdcY = ndc[1]
         reticlePlaced = true
@@ -202,7 +197,11 @@ class VoxelCanvasView(
                 lastCentroidY = centroid[1]
                 lastSpanPx = 1f
                 if (!reticlePlaced) {
-                    moveReticleTo(event.x, event.y)
+                    if (vm.cursorMode == VoxelCursorMode.ORBIT) {
+                        moveReticleDirectTo(event.x, event.y)
+                    } else {
+                        moveReticleTo(event.x, event.y)
+                    }
                 }
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
@@ -294,9 +293,8 @@ class VoxelCanvasView(
             VoxelTapAction.REDO -> vm.redo()
             VoxelTapAction.NONE -> {
                 if (isTap && maxPointers == 1) {
-                    if (vm.cursorMode == VoxelCursorMode.ORBIT) moveReticleTo(event.x, event.y)
-                    vm.performPrimary()
-                    refreshReticle()
+                    if (vm.cursorMode == VoxelCursorMode.ORBIT) moveReticleDirectTo(event.x, event.y)
+                    performPrimaryAction()
                 }
             }
         }
@@ -316,8 +314,10 @@ class VoxelCanvasView(
 
     private inner class VoxelRenderer : Renderer {
         private val chunks = HashMap<ChunkKey, ChunkBuffers>()
-        private val lineBatch = LineBatch(65_536)
-        private val faceBatch = FaceBatch(8_192)
+        // A 5-wide sphere brush mirrored on all three axes is ~1000 ghost cubes,
+        // so the overlay sinks are sized for that worst case and never truncate.
+        private val lineBatch = LineBatch(262_144)
+        private val faceBatch = FaceBatch(131_072)
 
         private var voxelProgram = 0
         private var lineProgram = 0
@@ -478,6 +478,17 @@ class VoxelCanvasView(
                 )
             }
 
+            for (axis in vm.symmetryPlanes()) {
+                lineBatch.mirrorOutline(
+                    axis,
+                    symmetryPlaneCoordinate(axis, info.width, info.height, info.depth),
+                    info.width,
+                    info.height,
+                    info.depth,
+                    VoxelColor.withAlpha(accent, 0.42f)
+                )
+            }
+
             val reticle = vm.reticleCells
             reticle.forEachIndexed { index, cell ->
                 val inset = if (index == 0) 0.04f else 0.16f
@@ -489,6 +500,33 @@ class VoxelCanvasView(
                 )
             }
 
+            // Anchored Box/Line ghosts are outlines first: they stay readable even
+            // when the selection is far larger than the ghost-face budget.
+            val linePreview = vm.previewLineCells
+            for (cell in linePreview) {
+                lineBatch.box(
+                    cell.x + 0.14f, cell.y + 0.14f, cell.z + 0.14f,
+                    cell.x + 0.86f, cell.y + 0.86f, cell.z + 0.86f,
+                    VoxelColor.withAlpha(accent, 0.75f)
+                )
+            }
+            val previewVolume = vm.previewBox
+            if (previewVolume != null) {
+                lineBatch.box(
+                    previewVolume.min.x.toFloat(), previewVolume.min.y.toFloat(), previewVolume.min.z.toFloat(),
+                    previewVolume.max.x + 1f, previewVolume.max.y + 1f, previewVolume.max.z + 1f,
+                    VoxelColor.withAlpha(accent, 0.95f)
+                )
+                val cavity = hollowCavity(previewVolume)
+                if (cavity != null) {
+                    lineBatch.box(
+                        cavity.min.x.toFloat(), cavity.min.y.toFloat(), cavity.min.z.toFloat(),
+                        cavity.max.x + 1f, cavity.max.y + 1f, cavity.max.z + 1f,
+                        VoxelColor.withAlpha(accent, 0.45f)
+                    )
+                }
+            }
+
             val hit = vm.hit
             if (hit != null && hit.hit) {
                 if (!hit.isGroundPlane) lineBatch.faceHighlight(hit, VoxelColor.withAlpha(accent, 0.9f))
@@ -496,17 +534,63 @@ class VoxelCanvasView(
             }
             drawLines(viewProj)
 
-            if (reticle.isNotEmpty()) {
-                faceBatch.reset()
-                val ghost = VoxelColor.argbFloats(VoxelColor.ghostArgb(accent, 0.26f))
+            drawFacePass(viewProj, VoxelColor.ghostArgb(accent, 0.24f)) {
                 for (cell in reticle) {
                     faceBatch.cube(
                         cell.x + 0.07f, cell.y + 0.07f, cell.z + 0.07f,
                         cell.x + 0.93f, cell.y + 0.93f, cell.z + 0.93f
                     )
                 }
-                drawFaces(viewProj, ghost)
+                for (cell in linePreview) {
+                    faceBatch.cube(
+                        cell.x + 0.18f, cell.y + 0.18f, cell.z + 0.18f,
+                        cell.x + 0.82f, cell.y + 0.82f, cell.z + 0.82f
+                    )
+                }
+                if (previewVolume != null) {
+                    faceBatch.cube(
+                        previewVolume.min.x + 0.02f, previewVolume.min.y + 0.02f, previewVolume.min.z + 0.02f,
+                        previewVolume.max.x + 0.98f, previewVolume.max.y + 0.98f, previewVolume.max.z + 0.98f
+                    )
+                    val cavity = hollowCavity(previewVolume)
+                    if (cavity != null) {
+                        faceBatch.cube(
+                            cavity.min.x + 0.02f, cavity.min.y + 0.02f, cavity.min.z + 0.02f,
+                            cavity.max.x + 0.98f, cavity.max.y + 0.98f, cavity.max.z + 0.98f
+                        )
+                    }
+                }
             }
+
+            drawFacePass(viewProj, VoxelColor.ghostArgb(accent, 0.10f)) {
+                for (axis in vm.symmetryPlanes()) {
+                    faceBatch.mirrorPlane(
+                        axis,
+                        symmetryPlaneCoordinate(axis, info.width, info.height, info.depth),
+                        info.width,
+                        info.height,
+                        info.depth
+                    )
+                }
+            }
+        }
+
+        /** Runs one translucent geometry pass with a single flat colour. */
+        private fun drawFacePass(viewProj: FloatArray, argb: Int, emit: () -> Unit) {
+            faceBatch.reset()
+            emit()
+            if (faceBatch.vertexCount == 0) return
+            drawFaces(viewProj, VoxelColor.argbFloats(argb))
+        }
+
+        /** Inner wall outline for a hollow Box preview; null when it is solid. */
+        private fun hollowCavity(box: VoxelBox): VoxelBox? {
+            if (!vm.boxHollow) return null
+            if (box.sizeX < 3 || box.sizeY < 3 || box.sizeZ < 3) return null
+            return VoxelBox(
+                VoxelCell(box.min.x + 1, box.min.y + 1, box.min.z + 1),
+                VoxelCell(box.max.x - 1, box.max.y - 1, box.max.z - 1)
+            )
         }
 
         private fun drawLines(viewProj: FloatArray) {
@@ -885,6 +969,41 @@ class VoxelCanvasView(
                 argb
             )
         }
+
+        /** Border of the symmetry mirror plane, so an active mirror is legible. */
+        fun mirrorOutline(
+            axis: AxisLock,
+            coordinate: Float,
+            width: Int,
+            height: Int,
+            depth: Int,
+            argb: Int
+        ) {
+            val maxX = width.toFloat()
+            val maxY = height.toFloat()
+            val maxZ = depth.toFloat()
+            when (axis) {
+                AxisLock.X -> {
+                    line(coordinate, 0f, 0f, coordinate, maxY, 0f, argb)
+                    line(coordinate, maxY, 0f, coordinate, maxY, maxZ, argb)
+                    line(coordinate, maxY, maxZ, coordinate, 0f, maxZ, argb)
+                    line(coordinate, 0f, maxZ, coordinate, 0f, 0f, argb)
+                }
+                AxisLock.Y -> {
+                    line(0f, coordinate, 0f, maxX, coordinate, 0f, argb)
+                    line(maxX, coordinate, 0f, maxX, coordinate, maxZ, argb)
+                    line(maxX, coordinate, maxZ, 0f, coordinate, maxZ, argb)
+                    line(0f, coordinate, maxZ, 0f, coordinate, 0f, argb)
+                }
+                AxisLock.Z -> {
+                    line(0f, 0f, coordinate, maxX, 0f, coordinate, argb)
+                    line(maxX, 0f, coordinate, maxX, maxY, coordinate, argb)
+                    line(maxX, maxY, coordinate, 0f, maxY, coordinate, argb)
+                    line(0f, maxY, coordinate, 0f, 0f, coordinate, argb)
+                }
+                AxisLock.NONE -> Unit
+            }
+        }
     }
 
     /** Triangle sink for the translucent ghost voxels; 3 floats per vertex. */
@@ -943,6 +1062,40 @@ class VoxelCanvasView(
             quad(minX, maxY, maxZ, maxX, maxY, maxZ, maxX, maxY, minZ, minX, maxY, minZ)
             quad(minX, minY, minZ, maxX, minY, minZ, maxX, minY, maxZ, minX, minY, maxZ)
         }
+
+        /** One translucent quad spanning the volume at a symmetry mirror plane. */
+        fun mirrorPlane(
+            axis: AxisLock,
+            coordinate: Float,
+            width: Int,
+            height: Int,
+            depth: Int
+        ) {
+            val maxX = width.toFloat()
+            val maxY = height.toFloat()
+            val maxZ = depth.toFloat()
+            when (axis) {
+                AxisLock.X -> quad(
+                    coordinate, 0f, 0f,
+                    coordinate, maxY, 0f,
+                    coordinate, maxY, maxZ,
+                    coordinate, 0f, maxZ
+                )
+                AxisLock.Y -> quad(
+                    0f, coordinate, 0f,
+                    maxX, coordinate, 0f,
+                    maxX, coordinate, maxZ,
+                    0f, coordinate, maxZ
+                )
+                AxisLock.Z -> quad(
+                    0f, 0f, coordinate,
+                    maxX, 0f, coordinate,
+                    maxX, maxY, coordinate,
+                    0f, maxY, coordinate
+                )
+                AxisLock.NONE -> Unit
+            }
+        }
     }
 
     private companion object {
@@ -954,6 +1107,18 @@ class VoxelCanvasView(
         val SUN_COLOR = floatArrayOf(1.05f, 0.98f, 0.88f)
         val SKY_COLOR = floatArrayOf(0.42f, 0.48f, 0.60f)
         val GROUND_COLOR = floatArrayOf(0.16f, 0.14f, 0.13f)
+
+        /**
+         * Mirror plane sits between the two mirrored cells, which is the volume
+         * midpoint for both even and odd dimensions.
+         */
+        fun symmetryPlaneCoordinate(axis: AxisLock, width: Int, height: Int, depth: Int): Float =
+            when (axis) {
+                AxisLock.X -> width / 2f
+                AxisLock.Y -> height / 2f
+                AxisLock.Z -> depth / 2f
+                AxisLock.NONE -> 0f
+            }
     }
 }
 

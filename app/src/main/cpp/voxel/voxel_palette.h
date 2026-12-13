@@ -68,6 +68,13 @@ public:
     // Nearest palette entry by RGB distance, ignoring slot 0.
     uint8_t slotForRgba(uint32_t rgba) const;
 
+    // Import path for colours that arrive from outside the palette (sprites,
+    // images). Prefers an exact match, then the nearest entry when it is already
+    // close enough to be indistinguishable, then a free slot, and only reuses the
+    // nearest entry as a last resort. Fully transparent colours return slot 0.
+    // `created` reports whether a palette entry was written.
+    uint8_t ensureSlotForRgba(uint32_t rgba, bool* created = nullptr);
+
     int activeSlot() const { return activeSlot_; }
     void setActiveSlot(int slot);
 

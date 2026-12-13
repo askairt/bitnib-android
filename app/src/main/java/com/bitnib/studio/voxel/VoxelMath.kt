@@ -69,6 +69,34 @@ object VoxelMath {
         return if (isInside(cell, info)) cell else null
     }
 
+    fun snapIntoBounds(cell: VoxelCell, info: VoxelInfo): VoxelCell = VoxelCell(
+        cell.x.coerceIn(0, (info.width - 1).coerceAtLeast(0)),
+        cell.y.coerceIn(0, (info.height - 1).coerceAtLeast(0)),
+        cell.z.coerceIn(0, (info.depth - 1).coerceAtLeast(0))
+    )
+
+    /**
+     * Ground-plane and Y-Slice fallback hits are the only target an empty volume
+     * offers (right after `Clear`), and the Iso framing puts the screen centre a
+     * fraction of a voxel outside the footprint. The engine snaps those hits, and
+     * this is the matching guard on the Kotlin side: a plane hit always resolves
+     * to a cell the next attach can actually use, so sculpting resumes on the very
+     * first tap instead of silently doing nothing.
+     */
+    fun snapPlaneHit(hit: VoxelRaycastHit, info: VoxelInfo): VoxelRaycastHit {
+        if (!hit.hit || !hit.isGroundPlane) return hit
+        val cell = snapIntoBounds(VoxelCell(hit.placeX, hit.placeY, hit.placeZ), info)
+        if (cell.x == hit.placeX && cell.y == hit.placeY && cell.z == hit.placeZ) return hit
+        return hit.copy(
+            voxelX = cell.x,
+            voxelY = cell.y,
+            voxelZ = cell.z,
+            placeX = cell.x,
+            placeY = cell.y,
+            placeZ = cell.z
+        )
+    }
+
     fun formatCoordinates(hit: VoxelRaycastHit?): String {
         if (hit == null || !hit.hit) return "- - -"
         val cell = if (hit.isGroundPlane) {

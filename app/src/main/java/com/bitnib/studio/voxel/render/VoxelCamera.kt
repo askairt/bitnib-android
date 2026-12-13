@@ -100,14 +100,29 @@ class VoxelCamera {
                 pitchDeg = 0f
                 distance = fitDistance(info)
             }
+            CameraPreset.BACK -> {
+                yawDeg = 180f
+                pitchDeg = 0f
+                distance = fitDistance(info)
+            }
+            CameraPreset.RIGHT -> {
+                yawDeg = 90f
+                pitchDeg = 0f
+                distance = fitDistance(info)
+            }
+            CameraPreset.LEFT -> {
+                yawDeg = 270f
+                pitchDeg = 0f
+                distance = fitDistance(info)
+            }
             CameraPreset.TOP -> {
                 yawDeg = 0f
                 pitchDeg = MAX_PITCH_DEG
                 distance = fitDistance(info)
             }
-            CameraPreset.SIDE -> {
-                yawDeg = 90f
-                pitchDeg = 0f
+            CameraPreset.BOTTOM -> {
+                yawDeg = 0f
+                pitchDeg = MIN_PITCH_DEG
                 distance = fitDistance(info)
             }
             // Fit is the "get me un-lost" action: it restores the Iso framing as
@@ -118,6 +133,15 @@ class VoxelCamera {
                 distance = fitDistance(info)
             }
         }
+    }
+
+    /**
+     * Snaps the camera to a yaw/pitch pair without touching target or distance;
+     * the interactive camera cube drives this while the user drags its faces.
+     */
+    fun orientToward(yaw: Float, pitch: Float) {
+        yawDeg = yaw
+        pitchDeg = pitch
     }
 
     fun viewMatrix(): FloatArray {

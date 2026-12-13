@@ -111,4 +111,36 @@ class VoxelMathTest {
             VoxelMath.formatCoordinates(VoxelRaycastHit(false, false, -1, -1, -1, 0, 0, 0, 0, 0, 0))
         )
     }
+
+    @Test
+    fun snapIntoBoundsPullsCellsBackInsideTheVolume() {
+        assertEquals(VoxelCell(0, 31, 0), VoxelMath.snapIntoBounds(VoxelCell(-1, 40, -3), info))
+        assertEquals(VoxelCell(5, 6, 7), VoxelMath.snapIntoBounds(VoxelCell(5, 6, 7), info))
+        assertEquals(VoxelCell(0, 0, 0), VoxelMath.snapIntoBounds(VoxelCell(0, 0, 0), VoxelInfo(1, 1, 1)))
+    }
+
+    @Test
+    fun groundPlaneHitsSnapIntoTheFootprintAfterClear() {
+        // An empty volume only offers the y = 0 plane, and the Iso framing lands
+        // the screen centre a fraction of a voxel past the corner: the raw hit is
+        // (-1, 0, -1), which used to make the next tap do nothing at all.
+        val raw = VoxelRaycastHit(true, true, -1, 0, -1, 0, 1, 0, -1, 0, -1)
+        assertNull(VoxelMath.attachTarget(raw, info))
+
+        val snapped = VoxelMath.snapPlaneHit(raw, info)
+        assertEquals(VoxelCell(0, 0, 0), VoxelMath.attachTarget(snapped, info))
+        assertEquals(0, snapped.voxelX)
+        assertEquals(0, snapped.voxelZ)
+        assertEquals(1, snapped.normalY)
+        assertTrue(snapped.isGroundPlane)
+        assertEquals("0, 0, 0", VoxelMath.formatCoordinates(snapped))
+    }
+
+    @Test
+    fun snappingLeavesSurfaceHitsAndInBoundsPlanesAlone() {
+        assertEquals(surfaceHit, VoxelMath.snapPlaneHit(surfaceHit, info))
+
+        val inside = VoxelRaycastHit(true, true, 3, 0, 4, 0, 1, 0, 3, 0, 4)
+        assertEquals(inside, VoxelMath.snapPlaneHit(inside, info))
+    }
 }

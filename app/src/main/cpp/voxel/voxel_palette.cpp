@@ -35,6 +35,10 @@ float colorDistanceSq(uint32_t a, uint32_t b) {
     return dr * dr + dg * dg + db * db;
 }
 
+// ~14/255 RMS per channel: below this an imported colour is indistinguishable
+// from the ramp entry it matched, so the palette is not grown for it.
+constexpr float kImportReuseDistanceSq = 3.0f * 14.0f * 14.0f;
+
 } // namespace
 
 VoxelPalette::VoxelPalette() : materials_(kPaletteSize) {
@@ -162,6 +166,37 @@ uint8_t VoxelPalette::slotForRgba(uint32_t rgba) const {
             bestDistance = distance;
             best = static_cast<uint8_t>(slot);
         }
+    }
+    return best;
+}
+
+uint8_t VoxelPalette::ensureSlotForRgba(uint32_t rgba, bool* created) {
+    if (created) *created = false;
+    if (paletteA(rgba) == 0) return 0;
+
+    uint8_t best = 1;
+    float bestDistance = colorDistanceSq(rgba, materials_[1].rgba);
+    for (int slot = 1; slot < kPaletteSize; ++slot) {
+        const uint32_t candidate = materials_[static_cast<size_t>(slot)].rgba;
+        if (candidate == rgba) return static_cast<uint8_t>(slot);
+        const float distance = colorDistanceSq(rgba, candidate);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = static_cast<uint8_t>(slot);
+        }
+    }
+    if (bestDistance <= kImportReuseDistanceSq) return best;
+
+    for (int slot = 1; slot < kPaletteSize; ++slot) {
+        VoxelMaterial& material = materials_[static_cast<size_t>(slot)];
+        if (paletteA(material.rgba) != 0) continue;
+        material = VoxelMaterial{};
+        material.rgba = rgba;
+        material.type = MaterialType::MATTE;
+        material.roughness = 0.8f;
+        material.opacity = 1.0f;
+        if (created) *created = true;
+        return static_cast<uint8_t>(slot);
     }
     return best;
 }

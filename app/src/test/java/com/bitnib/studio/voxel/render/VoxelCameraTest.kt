@@ -34,12 +34,65 @@ class VoxelCameraTest {
     @Test
     fun sideAndTopPresetsFaceTheirAxes() {
         val camera = VoxelCamera()
-        camera.applyPreset(CameraPreset.SIDE, info)
+        camera.applyPreset(CameraPreset.RIGHT, info)
         assertEquals(1f, camera.orbitDirection().x, 1e-3f)
         assertEquals(0f, camera.orbitDirection().y, 1e-4f)
 
         camera.applyPreset(CameraPreset.TOP, info)
         assertTrue(camera.orbitDirection().y > 0.99f)
+    }
+
+    @Test
+    fun everyAxisPresetPointsAtItsOwnSide() {
+        val camera = VoxelCamera()
+        val expected = mapOf(
+            CameraPreset.FRONT to Vec3(0f, 0f, 1f),
+            CameraPreset.BACK to Vec3(0f, 0f, -1f),
+            CameraPreset.RIGHT to Vec3(1f, 0f, 0f),
+            CameraPreset.LEFT to Vec3(-1f, 0f, 0f)
+        )
+        for ((preset, direction) in expected) {
+            camera.applyPreset(preset, info)
+            assertEquals(preset.label, direction.x, camera.orbitDirection().x, 1e-3f)
+            assertEquals(preset.label, direction.y, camera.orbitDirection().y, 1e-3f)
+            assertEquals(preset.label, direction.z, camera.orbitDirection().z, 1e-3f)
+        }
+
+        camera.applyPreset(CameraPreset.TOP, info)
+        assertTrue(camera.orbitDirection().y > 0.99f)
+        camera.applyPreset(CameraPreset.BOTTOM, info)
+        assertTrue(camera.orbitDirection().y < -0.99f)
+    }
+
+    @Test
+    fun increasingPitchLiftsTheEyeAboveTheTarget() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.FRONT, info)
+        val groundLevel = camera.eye().y - camera.target.y
+
+        camera.orbit(0f, 20f)
+        assertTrue("pitch must lift the eye", camera.eye().y - camera.target.y > groundLevel)
+
+        camera.orbit(0f, -40f)
+        assertTrue("negative pitch must drop the eye", camera.eye().y - camera.target.y < groundLevel)
+    }
+
+    @Test
+    fun orientTowardSnapsYawAndPitchWithoutMovingTheTarget() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.ISO, info)
+        val target = camera.target
+        val distance = camera.distance
+
+        camera.orientToward(210f, -35f)
+
+        assertEquals(210f, camera.yawDeg, 1e-3f)
+        assertEquals(-35f, camera.pitchDeg, 1e-3f)
+        assertEquals(target, camera.target)
+        assertEquals(distance, camera.distance, 1e-4f)
+        // Alias yaw still normalises into 0..360 like every other camera write.
+        camera.orientToward(-90f, 0f)
+        assertEquals(270f, camera.yawDeg, 1e-3f)
     }
 
     @Test

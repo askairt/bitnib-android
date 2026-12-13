@@ -94,7 +94,13 @@ bv::VoxelToolOptions makeOptions(jint slot,
                                  jboolean symmetryY,
                                  jboolean symmetryZ,
                                  jboolean ySliceLock,
-                                 jint ySliceLevel) {
+                                 jint ySliceLevel,
+                                 jint brushSize = bv::kMinBrushSize,
+                                 jboolean brushSphere = JNI_FALSE,
+                                 jboolean boxHollow = JNI_FALSE,
+                                 jint normalX = 0,
+                                 jint normalY = 1,
+                                 jint normalZ = 0) {
     bv::VoxelToolOptions options;
     options.slot = static_cast<uint8_t>(slot < 0 ? 0 : (slot > 255 ? 255 : slot));
     options.symmetryX = symmetryX == JNI_TRUE;
@@ -102,6 +108,12 @@ bv::VoxelToolOptions makeOptions(jint slot,
     options.symmetryZ = symmetryZ == JNI_TRUE;
     options.ySliceLock = ySliceLock == JNI_TRUE;
     options.ySliceLevel = ySliceLevel;
+    options.brushSize = brushSize;
+    options.brushSphere = brushSphere == JNI_TRUE;
+    options.boxHollow = boxHollow == JNI_TRUE;
+    options.normalX = normalX;
+    options.normalY = normalY;
+    options.normalZ = normalZ;
     return options;
 }
 
@@ -339,12 +351,15 @@ Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeRaycast(
 JNIEXPORT jint JNICALL
 Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeAttach(
         JNIEnv*, jobject, jint x, jint y, jint z, jint slot, jboolean symmetryX, jboolean symmetryY,
-        jboolean symmetryZ, jboolean ySliceLock, jint ySliceLevel) {
+        jboolean symmetryZ, jboolean ySliceLock, jint ySliceLevel, jint brushSize,
+        jboolean brushSphere) {
     auto& e = voxelEngine();
     std::lock_guard<std::mutex> lock(e.mtx);
     const auto result = bv::attachVoxel(
         e.volume, e.undo,
-        makeOptions(slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel), x, y, z);
+        makeOptions(slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel, brushSize,
+                    brushSphere),
+        x, y, z);
     if (result.changed > 0) e.bump();
     return result.changed;
 }
@@ -352,12 +367,15 @@ Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeAttach(
 JNIEXPORT jint JNICALL
 Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeCarve(
         JNIEnv*, jobject, jint x, jint y, jint z, jboolean symmetryX, jboolean symmetryY,
-        jboolean symmetryZ, jboolean ySliceLock, jint ySliceLevel) {
+        jboolean symmetryZ, jboolean ySliceLock, jint ySliceLevel, jint brushSize,
+        jboolean brushSphere) {
     auto& e = voxelEngine();
     std::lock_guard<std::mutex> lock(e.mtx);
     const auto result = bv::carveVoxel(
         e.volume, e.undo,
-        makeOptions(0, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel), x, y, z);
+        makeOptions(0, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel, brushSize,
+                    brushSphere),
+        x, y, z);
     if (result.changed > 0) e.bump();
     return result.changed;
 }
@@ -365,14 +383,128 @@ Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeCarve(
 JNIEXPORT jint JNICALL
 Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativePaint(
         JNIEnv*, jobject, jint x, jint y, jint z, jint slot, jboolean symmetryX, jboolean symmetryY,
-        jboolean symmetryZ, jboolean ySliceLock, jint ySliceLevel) {
+        jboolean symmetryZ, jboolean ySliceLock, jint ySliceLevel, jint brushSize,
+        jboolean brushSphere) {
     auto& e = voxelEngine();
     std::lock_guard<std::mutex> lock(e.mtx);
     const auto result = bv::paintVoxel(
         e.volume, e.undo,
-        makeOptions(slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel), x, y, z);
+        makeOptions(slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel, brushSize,
+                    brushSphere),
+        x, y, z);
     if (result.changed > 0) e.bump();
     return result.changed;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeBox(
+        JNIEnv*, jobject, jint x0, jint y0, jint z0, jint x1, jint y1, jint z1, jint slot,
+        jboolean hollow, jboolean symmetryX, jboolean symmetryY, jboolean symmetryZ,
+        jboolean ySliceLock, jint ySliceLevel) {
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    const auto result = bv::boxVoxel(
+        e.volume, e.undo,
+        makeOptions(slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel,
+                    bv::kMinBrushSize, JNI_FALSE, hollow),
+        x0, y0, z0, x1, y1, z1);
+    if (result.changed > 0) e.bump();
+    return result.changed;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeLine(
+        JNIEnv*, jobject, jint x0, jint y0, jint z0, jint x1, jint y1, jint z1, jint slot,
+        jboolean symmetryX, jboolean symmetryY, jboolean symmetryZ, jboolean ySliceLock,
+        jint ySliceLevel) {
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    const auto result = bv::lineVoxel(
+        e.volume, e.undo,
+        makeOptions(slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel),
+        x0, y0, z0, x1, y1, z1);
+    if (result.changed > 0) e.bump();
+    return result.changed;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeExtrudeFace(
+        JNIEnv*, jobject, jint x, jint y, jint z, jint normalX, jint normalY, jint normalZ,
+        jint slot, jboolean symmetryX, jboolean symmetryY, jboolean symmetryZ, jboolean ySliceLock,
+        jint ySliceLevel) {
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    const auto result = bv::extrudeFaceVoxel(
+        e.volume, e.undo,
+        makeOptions(slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel,
+                    bv::kMinBrushSize, JNI_FALSE, JNI_FALSE, normalX, normalY, normalZ),
+        x, y, z);
+    if (result.changed > 0) e.bump();
+    return result.changed;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeFloodFill(
+        JNIEnv*, jobject, jint x, jint y, jint z, jint slot, jboolean symmetryX, jboolean symmetryY,
+        jboolean symmetryZ, jboolean ySliceLock, jint ySliceLevel) {
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    const auto result = bv::floodFillVoxel(
+        e.volume, e.undo,
+        makeOptions(slot, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel),
+        x, y, z);
+    if (result.changed > 0) e.bump();
+    return result.changed;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeExtrude2D(
+        JNIEnv* env, jobject, jintArray rgbaFrames, jint srcWidth, jint srcHeight,
+        jint frameCount, jint axis, jint mode, jint depth, jint sliceThickness, jboolean symmetryX,
+        jboolean symmetryY, jboolean symmetryZ, jboolean ySliceLock, jint ySliceLevel) {
+    if (rgbaFrames == nullptr || srcWidth <= 0 || srcHeight <= 0 || frameCount <= 0) return 0;
+    const int64_t expected =
+        static_cast<int64_t>(srcWidth) * srcHeight * frameCount;
+    const jsize length = env->GetArrayLength(rgbaFrames);
+    if (length < expected) return 0;
+
+    std::vector<jint> raw(static_cast<size_t>(length));
+    env->GetIntArrayRegion(rgbaFrames, 0, length, raw.data());
+    std::vector<uint32_t> pixels(raw.size());
+    for (size_t i = 0; i < raw.size(); ++i) {
+        pixels[i] = static_cast<uint32_t>(raw[i]);
+    }
+
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    const auto result = bv::extrudeSprite2D(
+        e.volume, e.undo, e.palette,
+        makeOptions(1, symmetryX, symmetryY, symmetryZ, ySliceLock, ySliceLevel), pixels.data(),
+        srcWidth, srcHeight, frameCount, axis, mode, depth, sliceThickness);
+    // Always re-sync: the import may have taken palette entries even when every
+    // sampled cell already held the right slot.
+    e.bump();
+    return result.changed;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeQuantizeColors(
+        JNIEnv* env, jobject, jintArray rgbaColors) {
+    if (rgbaColors == nullptr) return toIntArray(env, {});
+    const jsize length = env->GetArrayLength(rgbaColors);
+    if (length <= 0) return toIntArray(env, {});
+    std::vector<jint> raw(static_cast<size_t>(length));
+    env->GetIntArrayRegion(rgbaColors, 0, length, raw.data());
+
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    std::vector<jint> slots(static_cast<size_t>(length));
+    for (jsize i = 0; i < length; ++i) {
+        const uint32_t rgba = static_cast<uint32_t>(raw[static_cast<size_t>(i)]);
+        slots[static_cast<size_t>(i)] = static_cast<jint>(e.palette.ensureSlotForRgba(rgba));
+    }
+    e.bump();
+    return toIntArray(env, slots);
 }
 
 JNIEXPORT jint JNICALL
