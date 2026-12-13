@@ -62,6 +62,10 @@ class StudioViewModel {
     var drawButtonsOnLeft by mutableStateOf(true)
         private set
 
+    /** Switches the centre of the studio between the 2D sprite canvas and the 3D voxel viewport. */
+    var isVoxelMode by mutableStateOf(false)
+        private set
+
     var canUndo by mutableStateOf(false)
         private set
 
@@ -259,6 +263,10 @@ class StudioViewModel {
 
     fun toggleFloatingPreview() {
         showFloatingPreview = !showFloatingPreview
+    }
+
+    fun switchVoxelMode(enabled: Boolean) {
+        isVoxelMode = enabled
     }
 
     fun toggleDrawButtonsSide() {

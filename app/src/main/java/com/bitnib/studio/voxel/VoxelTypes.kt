@@ -1,0 +1,124 @@
+package com.bitnib.studio.voxel
+
+/** Material families the C++ palette understands; [nativeId] must match `bv::MaterialType`. */
+enum class VoxelMaterialType(val nativeId: Int, val badge: String) {
+    MATTE(0, "M"),
+    METAL(1, "Mt"),
+    GLASS(2, "G"),
+    WATER(3, "W"),
+    EMISSIVE(4, "\u2726");
+
+    val isTranslucent: Boolean get() = this == GLASS || this == WATER
+
+    companion object {
+        fun fromNativeId(id: Int): VoxelMaterialType = entries.firstOrNull { it.nativeId == id } ?: MATTE
+    }
+}
+
+enum class VoxelToolKind(val nativeId: Int, val label: String) {
+    ATTACH(0, "Attach"),
+    CARVE(1, "Carve"),
+    PAINT(2, "Paint"),
+    EYEDROPPER(3, "Pick");
+
+    companion object {
+        fun fromNativeId(id: Int): VoxelToolKind = entries.firstOrNull { it.nativeId == id } ?: ATTACH
+    }
+}
+
+enum class CameraPreset(val label: String) {
+    ISO("Iso"),
+    FRONT("Front"),
+    TOP("Top"),
+    SIDE("Side"),
+    FIT("Fit"),
+}
+
+/**
+ * Smart Cursor keeps one finger gliding the 3D reticle across the viewport; Orbit
+ * hands the same drag to the camera and applies tools on tap instead.
+ */
+enum class VoxelCursorMode { SMART_CURSOR, ORBIT }
+
+/** Constrains reticle motion to a world axis anchored where the lock was engaged. */
+enum class AxisLock { NONE, X, Y, Z }
+
+data class VoxelCell(val x: Int, val y: Int, val z: Int)
+
+data class Vec3(val x: Float, val y: Float, val z: Float) {
+    operator fun plus(other: Vec3) = Vec3(x + other.x, y + other.y, z + other.z)
+    operator fun minus(other: Vec3) = Vec3(x - other.x, y - other.y, z - other.z)
+    operator fun times(scale: Float) = Vec3(x * scale, y * scale, z * scale)
+
+    fun length(): Float = kotlin.math.sqrt(x * x + y * y + z * z)
+
+    fun normalized(): Vec3 {
+        val len = length()
+        return if (len < 1e-6f) Vec3(0f, 0f, 0f) else times(1f / len)
+    }
+
+    fun dot(other: Vec3): Float = x * other.x + y * other.y + z * other.z
+
+    fun cross(other: Vec3) = Vec3(
+        y * other.z - z * other.y,
+        z * other.x - x * other.z,
+        x * other.y - y * other.x
+    )
+}
+
+data class VoxelRay(val origin: Vec3, val direction: Vec3)
+
+data class VoxelInfo(
+    val width: Int = 32,
+    val height: Int = 32,
+    val depth: Int = 32,
+    val chunksX: Int = 2,
+    val chunksY: Int = 2,
+    val chunksZ: Int = 2,
+    val chunkCount: Int = 8,
+    val filledVoxels: Int = 0,
+    val allocatedChunks: Int = 0
+)
+
+data class VoxelRaycastHit(
+    val hit: Boolean,
+    val isGroundPlane: Boolean,
+    val voxelX: Int,
+    val voxelY: Int,
+    val voxelZ: Int,
+    val normalX: Int,
+    val normalY: Int,
+    val normalZ: Int,
+    val placeX: Int,
+    val placeY: Int,
+    val placeZ: Int
+)
+
+data class VoxelMaterial(
+    val slot: Int,
+    val colorArgb: Int,
+    val type: VoxelMaterialType,
+    val roughness: Float,
+    val metallic: Float,
+    val emission: Float,
+    val opacity: Float,
+    val ior: Float
+)
+
+/**
+ * One chunk's geometry in the packed 4-float vertex format the native mesher emits:
+ * `x, y, z, attrBits` where attrBits is the raw int reinterpreted as a float.
+ */
+class ChunkMeshData(
+    val cx: Int,
+    val cy: Int,
+    val cz: Int,
+    val opaqueVertices: FloatArray,
+    val opaqueIndices: IntArray,
+    val translucentVertices: FloatArray,
+    val translucentIndices: IntArray
+) {
+    val hasOpaque: Boolean get() = opaqueIndices.isNotEmpty()
+    val hasTranslucent: Boolean get() = translucentIndices.isNotEmpty()
+    val isEmpty: Boolean get() = !hasOpaque && !hasTranslucent
+}

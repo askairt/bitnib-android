@@ -74,6 +74,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -101,6 +102,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.bitnib.studio.canvas.CanvasTool
 import com.bitnib.studio.canvas.PixelCanvasView
+import com.bitnib.studio.voxel.ui.VoxelViewModel
+import com.bitnib.studio.voxel.ui.VoxelWorkspace
 
 @Composable
 fun StudioScreen(
@@ -123,6 +126,7 @@ fun StudioScreen(
     onStopMcp: () -> Unit
 ) {
     var canvasViewRef by remember { mutableStateOf<PixelCanvasView?>(null) }
+    val voxelVm = remember { VoxelViewModel() }
     var nudgeMovesSelection by remember { mutableStateOf(false) }
     var showTimelineSheet by remember { mutableStateOf(false) }
     var showMcpSheet by remember { mutableStateOf(false) }
@@ -185,297 +189,313 @@ fun StudioScreen(
                 .fillMaxSize()
                 .displayCutoutPadding()
         ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Top Compact Bar
-            TopStudioBar(
-                vm = vm,
+        if (vm.isVoxelMode) {
+            VoxelWorkspace(
+                vm = voxelVm,
+                drawButtonsOnLeft = vm.drawButtonsOnLeft,
                 isWideWorkspace = isWideWorkspace,
-                showDockedPanel = showDockedPanel,
-                onToggleDockedPanel = { showDockedPanel = !showDockedPanel },
-                onFitCanvas = { canvasViewRef?.fitCanvas() },
-                onOpenMcp = { showMcpSheet = true },
-                onOpenMenu = { showMoreMenu = true }
+                onToggleMode = { vm.switchVoxelMode(false) },
+                modifier = Modifier.fillMaxSize()
             )
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // The viewport dies with this branch; drop the handle so shared
+                // effects never poke a detached GLSurfaceView from 3D mode.
+                DisposableEffect(Unit) {
+                    onDispose { canvasViewRef = null }
+                }
 
-            // 2. Quick Modifier Strip (Pixel-Perfect, Sym H/V, Tiled, Brush Size, Frames)
-            ModifierStrip(vm = vm)
-
-            // 2b. Pinned Top Frame Strip (quick animation & ghost frame guide)
-            if (vm.showTopFrameStrip) {
-                PinnedFrameStrip(vm = vm)
-            }
-
-            // 2c. Reference Trace Image Bar (when reference image loaded)
-            if (vm.referenceBitmap != null) {
-                RefTraceBar(vm = vm)
-            }
-
-            // 3. Center Full-Bleed OpenGL ES Canvas (+ Docked Side Panel in wide/landscape layouts)
-            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                AndroidView(
-                    factory = { ctx ->
-                        PixelCanvasView(
-                            context = ctx,
-                            onPickColor = { picked -> vm.selectColor(picked) },
-                            onUndoGesture = { vm.undo() },
-                            onRedoGesture = { vm.redo() },
-                            onHoverPixelChanged = { x, y -> vm.updateHover(x, y) }
-                        ).also {
-                            it.config = vm.canvasConfig
-                            it.setReferenceBitmap(vm.referenceBitmap)
-                            canvasViewRef = it
-                        }
-                    },
-                    update = { view ->
-                        view.config = vm.canvasConfig
-                    },
-                    modifier = Modifier.fillMaxSize()
+                // 1. Top Compact Bar
+                TopStudioBar(
+                    vm = vm,
+                    isWideWorkspace = isWideWorkspace,
+                    showDockedPanel = showDockedPanel,
+                    onToggleDockedPanel = { showDockedPanel = !showDockedPanel },
+                    onFitCanvas = { canvasViewRef?.fitCanvas() },
+                    onOpenMcp = { showMcpSheet = true },
+                    onOpenMenu = { showMoreMenu = true }
                 )
 
-                // Two-hand Smart Cursor trackpad layer (sits above AndroidView, below floating buttons)
-                if (vm.canvasConfig.virtualCursor) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(Unit) {
-                                awaitEachGesture {
-                                    var maxPointers = 0
-                                    var moved = false
-                                    var hadDown = false
-                                    var stylusActive = false
-                                    var lastStylusX = 0f
-                                    var lastStylusY = 0f
-                                    val downTime = System.currentTimeMillis()
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val pressed = event.changes.filter { it.pressed }
-                                        if (pressed.isEmpty()) {
-                                            if (hadDown) {
-                                                if (stylusActive) {
-                                                    canvasViewRef?.onStylusUp(lastStylusX, lastStylusY)
+                // 2. Quick Modifier Strip (Pixel-Perfect, Sym H/V, Tiled, Brush Size, Frames)
+                ModifierStrip(vm = vm)
+
+                // 2b. Pinned Top Frame Strip (quick animation & ghost frame guide)
+                if (vm.showTopFrameStrip) {
+                    PinnedFrameStrip(vm = vm)
+                }
+
+                // 2c. Reference Trace Image Bar (when reference image loaded)
+                if (vm.referenceBitmap != null) {
+                    RefTraceBar(vm = vm)
+                }
+
+                // 3. Center Full-Bleed OpenGL ES Canvas (+ Docked Side Panel in wide/landscape layouts)
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PixelCanvasView(
+                                context = ctx,
+                                onPickColor = { picked -> vm.selectColor(picked) },
+                                onUndoGesture = { vm.undo() },
+                                onRedoGesture = { vm.redo() },
+                                onHoverPixelChanged = { x, y -> vm.updateHover(x, y) }
+                            ).also {
+                                it.config = vm.canvasConfig
+                                it.setReferenceBitmap(vm.referenceBitmap)
+                                canvasViewRef = it
+                            }
+                        },
+                        update = { view ->
+                            view.config = vm.canvasConfig
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    // Two-hand Smart Cursor trackpad layer (sits above AndroidView, below floating buttons)
+                    if (vm.canvasConfig.virtualCursor) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        var maxPointers = 0
+                                        var moved = false
+                                        var hadDown = false
+                                        var stylusActive = false
+                                        var lastStylusX = 0f
+                                        var lastStylusY = 0f
+                                        val downTime = System.currentTimeMillis()
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val pressed = event.changes.filter { it.pressed }
+                                            if (pressed.isEmpty()) {
+                                                if (hadDown) {
+                                                    if (stylusActive) {
+                                                        canvasViewRef?.onStylusUp(lastStylusX, lastStylusY)
+                                                    } else {
+                                                        val elapsed = System.currentTimeMillis() - downTime
+                                                        if (!moved && elapsed < 260L) {
+                                                            if (maxPointers == 2) vm.undo()
+                                                            else if (maxPointers >= 3) vm.redo()
+                                                        }
+                                                    }
+                                                    canvasViewRef?.resetVirtualDragAccum()
                                                 } else {
-                                                    val elapsed = System.currentTimeMillis() - downTime
-                                                    if (!moved && elapsed < 260L) {
-                                                        if (maxPointers == 2) vm.undo()
-                                                        else if (maxPointers >= 3) vm.redo()
+                                                    val hoverChange = event.changes.firstOrNull()
+                                                    val isHoverDevice = hoverChange != null && (
+                                                        hoverChange.type == PointerType.Stylus ||
+                                                            hoverChange.type == PointerType.Eraser ||
+                                                            hoverChange.type == PointerType.Mouse
+                                                        )
+                                                    if (event.type == PointerEventType.Exit) {
+                                                        canvasViewRef?.onStylusHoverExit()
+                                                    } else if (isHoverDevice &&
+                                                        (event.type == PointerEventType.Enter || event.type == PointerEventType.Move)
+                                                    ) {
+                                                        canvasViewRef?.onStylusHover(hoverChange!!.position.x, hoverChange.position.y)
                                                     }
                                                 }
-                                                canvasViewRef?.resetVirtualDragAccum()
-                                            } else {
-                                                val hoverChange = event.changes.firstOrNull()
-                                                val isHoverDevice = hoverChange != null && (
-                                                    hoverChange.type == PointerType.Stylus ||
-                                                        hoverChange.type == PointerType.Eraser ||
-                                                        hoverChange.type == PointerType.Mouse
-                                                    )
-                                                if (event.type == PointerEventType.Exit) {
-                                                    canvasViewRef?.onStylusHoverExit()
-                                                } else if (isHoverDevice &&
-                                                    (event.type == PointerEventType.Enter || event.type == PointerEventType.Move)
-                                                ) {
-                                                    canvasViewRef?.onStylusHover(hoverChange!!.position.x, hoverChange.position.y)
-                                                }
+                                                break
                                             }
-                                            break
-                                        }
-                                        hadDown = true
-                                        maxPointers = maxOf(maxPointers, pressed.size)
-                                        if (pressed.size == 1 && maxPointers == 1) {
-                                            val ch = pressed[0]
-                                            val isStylus = ch.type == PointerType.Stylus || ch.type == PointerType.Eraser
-                                            if (isStylus) {
-                                                val isEraser = ch.type == PointerType.Eraser
-                                                lastStylusX = ch.position.x
-                                                lastStylusY = ch.position.y
-                                                if (!ch.previousPressed || !stylusActive) {
-                                                    stylusActive = true
-                                                    canvasViewRef?.onStylusDown(ch.position.x, ch.position.y, isEraser)
-                                                } else {
-                                                    canvasViewRef?.onStylusMove(ch.position.x, ch.position.y, isEraser)
-                                                }
-                                                moved = true
-                                                ch.consume()
-                                            } else {
-                                                val delta = ch.position - ch.previousPosition
-                                                if (delta.getDistance() > 2f) moved = true
-                                                if (ch.pressed && ch.previousPressed) {
-                                                    canvasViewRef?.dragVirtualCursorBy(delta.x, delta.y)
-                                                }
-                                                ch.consume()
-                                            }
-                                        } else if (pressed.size >= 2) {
-                                            if (stylusActive) {
-                                                canvasViewRef?.onStylusUp(lastStylusX, lastStylusY)
-                                                stylusActive = false
-                                            }
-                                            val p0 = pressed[0].position
-                                            val p1 = pressed[1].position
-                                            val centroid = (p0 + p1) * 0.5f
-                                            val dist = (p1 - p0).getDistance().coerceAtLeast(1f)
-                                            if (pressed[0].previousPressed && pressed[1].previousPressed) {
-                                                val prevCentroid = (pressed[0].previousPosition + pressed[1].previousPosition) * 0.5f
-                                                val prevDist = (pressed[1].previousPosition - pressed[0].previousPosition).getDistance().coerceAtLeast(1f)
-                                                val dPan = centroid - prevCentroid
-                                                val scale = dist / prevDist
-                                                if (dPan.getDistance() > 4f || kotlin.math.abs(scale - 1f) > 0.02f) {
+                                            hadDown = true
+                                            maxPointers = maxOf(maxPointers, pressed.size)
+                                            if (pressed.size == 1 && maxPointers == 1) {
+                                                val ch = pressed[0]
+                                                val isStylus = ch.type == PointerType.Stylus || ch.type == PointerType.Eraser
+                                                if (isStylus) {
+                                                    val isEraser = ch.type == PointerType.Eraser
+                                                    lastStylusX = ch.position.x
+                                                    lastStylusY = ch.position.y
+                                                    if (!ch.previousPressed || !stylusActive) {
+                                                        stylusActive = true
+                                                        canvasViewRef?.onStylusDown(ch.position.x, ch.position.y, isEraser)
+                                                    } else {
+                                                        canvasViewRef?.onStylusMove(ch.position.x, ch.position.y, isEraser)
+                                                    }
                                                     moved = true
+                                                    ch.consume()
+                                                } else {
+                                                    val delta = ch.position - ch.previousPosition
+                                                    if (delta.getDistance() > 2f) moved = true
+                                                    if (ch.pressed && ch.previousPressed) {
+                                                        canvasViewRef?.dragVirtualCursorBy(delta.x, delta.y)
+                                                    }
+                                                    ch.consume()
                                                 }
-                                                canvasViewRef?.panAndZoomBy(dPan.x, dPan.y, scale)
+                                            } else if (pressed.size >= 2) {
+                                                if (stylusActive) {
+                                                    canvasViewRef?.onStylusUp(lastStylusX, lastStylusY)
+                                                    stylusActive = false
+                                                }
+                                                val p0 = pressed[0].position
+                                                val p1 = pressed[1].position
+                                                val centroid = (p0 + p1) * 0.5f
+                                                val dist = (p1 - p0).getDistance().coerceAtLeast(1f)
+                                                if (pressed[0].previousPressed && pressed[1].previousPressed) {
+                                                    val prevCentroid = (pressed[0].previousPosition + pressed[1].previousPosition) * 0.5f
+                                                    val prevDist = (pressed[1].previousPosition - pressed[0].previousPosition).getDistance().coerceAtLeast(1f)
+                                                    val dPan = centroid - prevCentroid
+                                                    val scale = dist / prevDist
+                                                    if (dPan.getDistance() > 4f || kotlin.math.abs(scale - 1f) > 0.02f) {
+                                                        moved = true
+                                                    }
+                                                    canvasViewRef?.panAndZoomBy(dPan.x, dPan.y, scale)
+                                                }
+                                                pressed.forEach { it.consume() }
                                             }
-                                            pressed.forEach { it.consume() }
                                         }
                                     }
                                 }
-                            }
-                    )
-                }
+                        )
+                    }
 
-                // Top-left coordinate & mode pill
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(StudioColors.Panel.copy(alpha = 0.85f))
-                        .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        "${vm.spriteInfo.width}×${vm.spriteInfo.height}  (${vm.hoverX},${vm.hoverY})",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = StudioColors.TextPrimary
-                    )
-                }
-
-                // Floating Live Animation Preview (top-right)
-                if (vm.showFloatingPreview) {
-                    FloatingPreviewCard(
-                        revision = vm.revision,
-                        onClose = { vm.toggleFloatingPreview() },
+                    // Top-left coordinate & mode pill
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
+                            .align(Alignment.TopStart)
                             .padding(10.dp)
-                    )
-                }
-
-                // Split Smart Cursor Pads: Draw buttons on user's chosen side, Arrows on counter side
-                if (vm.canvasConfig.virtualCursor) {
-                    val drawAlign = if (vm.drawButtonsOnLeft) Alignment.BottomStart else Alignment.BottomEnd
-                    val arrowAlign = if (vm.drawButtonsOnLeft) Alignment.BottomEnd else Alignment.BottomStart
-
-                    DrawActionPad(
-                        drawOnLeft = vm.drawButtonsOnLeft,
-                        activeTool = vm.canvasConfig.tool,
-                        modifier = Modifier
-                            .align(drawAlign)
-                            .padding(12.dp),
-                        onSwapSide = { vm.toggleDrawButtonsSide() },
-                        onDrawDown = { canvasViewRef?.onVirtualActionDown(null) },
-                        onDrawUp = { canvasViewRef?.onVirtualActionUp(null) },
-                        onEraseDown = { canvasViewRef?.onVirtualActionDown(CanvasTool.ERASER) },
-                        onEraseUp = { canvasViewRef?.onVirtualActionUp(CanvasTool.ERASER) },
-                        onPickTap = {
-                            canvasViewRef?.onVirtualActionDown(CanvasTool.EYEDROPPER)
-                            canvasViewRef?.onVirtualActionUp(CanvasTool.EYEDROPPER)
-                        }
-                    )
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .align(arrowAlign)
-                            .padding(12.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(StudioColors.Panel.copy(alpha = 0.85f))
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        if (vm.selection.active) {
-                            val moveSel = nudgeMovesSelection
+                        Text(
+                            "${vm.spriteInfo.width}×${vm.spriteInfo.height}  (${vm.hoverX},${vm.hoverY})",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = StudioColors.TextPrimary
+                        )
+                    }
+
+                    // Floating Live Animation Preview (top-right)
+                    if (vm.showFloatingPreview) {
+                        FloatingPreviewCard(
+                            revision = vm.revision,
+                            onClose = { vm.toggleFloatingPreview() },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                        )
+                    }
+
+                    // Split Smart Cursor Pads: Draw buttons on user's chosen side, Arrows on counter side
+                    if (vm.canvasConfig.virtualCursor) {
+                        val drawAlign = if (vm.drawButtonsOnLeft) Alignment.BottomStart else Alignment.BottomEnd
+                        val arrowAlign = if (vm.drawButtonsOnLeft) Alignment.BottomEnd else Alignment.BottomStart
+
+                        DrawActionPad(
+                            drawOnLeft = vm.drawButtonsOnLeft,
+                            activeTool = vm.canvasConfig.tool,
+                            modifier = Modifier
+                                .align(drawAlign)
+                                .padding(12.dp),
+                            onSwapSide = { vm.toggleDrawButtonsSide() },
+                            onDrawDown = { canvasViewRef?.onVirtualActionDown(null) },
+                            onDrawUp = { canvasViewRef?.onVirtualActionUp(null) },
+                            onEraseDown = { canvasViewRef?.onVirtualActionDown(CanvasTool.ERASER) },
+                            onEraseUp = { canvasViewRef?.onVirtualActionUp(CanvasTool.ERASER) },
+                            onPickTap = {
+                                canvasViewRef?.onVirtualActionDown(CanvasTool.EYEDROPPER)
+                                canvasViewRef?.onVirtualActionUp(CanvasTool.EYEDROPPER)
+                            }
+                        )
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .align(arrowAlign)
+                                .padding(12.dp)
+                        ) {
+                            if (vm.selection.active) {
+                                val moveSel = nudgeMovesSelection
+                                Text(
+                                    if (moveSel) "MOVE SEL" else "CURSOR",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (moveSel) StudioColors.AccentMcp else StudioColors.TextMuted,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(
+                                            if (moveSel) StudioColors.AccentMcp.copy(alpha = 0.22f)
+                                            else StudioColors.Panel.copy(alpha = 0.85f)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (moveSel) StudioColors.AccentMcp else StudioColors.Border,
+                                            RoundedCornerShape(4.dp)
+                                        )
+                                        .clickable { nudgeMovesSelection = !nudgeMovesSelection }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            ArrowNudgePad(
+                                accentBorder = vm.selection.active && nudgeMovesSelection,
+                                onNudge = { dx, dy ->
+                                    if (vm.selection.active && nudgeMovesSelection) {
+                                        vm.moveSelection(dx, dy)
+                                    } else {
+                                        canvasViewRef?.nudgeCursor(dx, dy)
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    // Floating Selection Nudge Arrows (Direct Touch mode only; Smart Cursor reuses ArrowNudgePad)
+                    if (vm.selection.active && !vm.canvasConfig.virtualCursor) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp)
+                        ) {
                             Text(
-                                if (moveSel) "MOVE SEL" else "CURSOR",
+                                "MOVE",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (moveSel) StudioColors.AccentMcp else StudioColors.TextMuted,
+                                color = StudioColors.AccentMcp,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(
-                                        if (moveSel) StudioColors.AccentMcp.copy(alpha = 0.22f)
-                                        else StudioColors.Panel.copy(alpha = 0.85f)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (moveSel) StudioColors.AccentMcp else StudioColors.Border,
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .clickable { nudgeMovesSelection = !nudgeMovesSelection }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .background(StudioColors.Panel.copy(alpha = 0.85f))
+                                    .border(1.dp, StudioColors.AccentMcp.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                            ArrowNudgePad(
+                                accentBorder = true,
+                                onNudge = { dx, dy -> vm.moveSelection(dx, dy) }
                             )
                         }
-                        ArrowNudgePad(
-                            accentBorder = vm.selection.active && nudgeMovesSelection,
-                            onNudge = { dx, dy ->
-                                if (vm.selection.active && nudgeMovesSelection) {
-                                    vm.moveSelection(dx, dy)
-                                } else {
-                                    canvasViewRef?.nudgeCursor(dx, dy)
-                                }
-                            }
-                        )
                     }
                 }
 
-                // Floating Selection Nudge Arrows (Direct Touch mode only; Smart Cursor reuses ArrowNudgePad)
-                if (vm.selection.active && !vm.canvasConfig.virtualCursor) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(12.dp)
-                    ) {
-                        Text(
-                            "MOVE",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = StudioColors.AccentMcp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(StudioColors.Panel.copy(alpha = 0.85f))
-                                .border(1.dp, StudioColors.AccentMcp.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                        ArrowNudgePad(
-                            accentBorder = true,
-                            onNudge = { dx, dy -> vm.moveSelection(dx, dy) }
-                        )
-                    }
+                if (isWideWorkspace && showDockedPanel) {
+                    DockedSidePanel(
+                        vm = vm,
+                        onOpenColorPicker = { showColorPickerSheet = true },
+                        onOpenTimeline = { showTimelineSheet = true }
+                    )
                 }
-            }
+                }
 
-            if (isWideWorkspace && showDockedPanel) {
-                DockedSidePanel(
+                // Selection Action Bar when marquee selection is active
+                if (vm.selection.active) {
+                    SelectionActionBar(vm = vm)
+                }
+
+                // 4. Bottom Dock: Palette + Tool Strip + Timeline/Layers button
+                BottomStudioDock(
                     vm = vm,
+                    hidePaletteRow = isWideWorkspace && showDockedPanel,
                     onOpenColorPicker = { showColorPickerSheet = true },
                     onOpenTimeline = { showTimelineSheet = true }
                 )
             }
-            }
-
-            // Selection Action Bar when marquee selection is active
-            if (vm.selection.active) {
-                SelectionActionBar(vm = vm)
-            }
-
-            // 4. Bottom Dock: Palette + Tool Strip + Timeline/Layers button
-            BottomStudioDock(
-                vm = vm,
-                hidePaletteRow = isWideWorkspace && showDockedPanel,
-                onOpenColorPicker = { showColorPickerSheet = true },
-                onOpenTimeline = { showTimelineSheet = true }
-            )
         }
 
         SnackbarHost(
@@ -712,6 +732,9 @@ private fun TopStudioBar(
             modifier = Modifier.padding(start = 6.dp)
         )
 
+        Spacer(Modifier.width(8.dp))
+        ModeSwitchPill(isVoxel = vm.isVoxelMode, onSelect = { vm.switchVoxelMode(it) })
+
         Spacer(Modifier.weight(1f))
 
         IconButton(onClick = { vm.undo() }, enabled = vm.canUndo, modifier = Modifier.size(36.dp)) {
@@ -804,6 +827,33 @@ private fun TopStudioBar(
 
         IconButton(onClick = onOpenMenu, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = StudioColors.TextPrimary)
+        }
+    }
+}
+
+@Composable
+internal fun ModeSwitchPill(isVoxel: Boolean, onSelect: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(StudioColors.PanelElevated)
+            .border(1.dp, StudioColors.Border, RoundedCornerShape(12.dp))
+            .padding(2.dp)
+    ) {
+        listOf(false to "2D", true to "3D").forEach { (voxel, label) ->
+            val active = voxel == isVoxel
+            Text(
+                label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (active) Color.White else StudioColors.TextMuted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (active) StudioColors.AccentPrimary else Color.Transparent)
+                    .clickable { onSelect(voxel) }
+                    .padding(horizontal = 9.dp, vertical = 3.dp)
+            )
         }
     }
 }
