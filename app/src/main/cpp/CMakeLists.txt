@@ -15,6 +15,7 @@ add_library(bitnib_engine SHARED
     voxel/voxel_mesher.cpp
     voxel/voxel_raycast.cpp
     voxel/voxel_tools.cpp
+    voxel/vox_io.cpp
     voxel/voxel_jni.cpp
 )
 

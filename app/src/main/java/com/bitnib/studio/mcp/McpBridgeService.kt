@@ -13,6 +13,7 @@ import android.os.IBinder
 import com.bitnib.studio.BuildConfig
 import com.bitnib.studio.MainActivity
 import com.bitnib.studio.engine.NativeEngine
+import com.bitnib.studio.voxel.engine.VoxelNativeEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -137,7 +138,11 @@ class McpBridgeService : Service() {
         const val EXTRA_TOKEN = "token"
 
         val protocol: McpProtocol by lazy {
-            McpProtocol(NativeEngine, serverVersion = BuildConfig.VERSION_NAME)
+            McpProtocol(
+                engine = NativeEngine,
+                serverVersion = BuildConfig.VERSION_NAME,
+                voxelEngine = VoxelNativeEngine
+            )
         }
 
         private val _state = MutableStateFlow(McpBridgeState())

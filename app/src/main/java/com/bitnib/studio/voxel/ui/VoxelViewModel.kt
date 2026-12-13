@@ -25,7 +25,10 @@ import com.bitnib.studio.voxel.VoxelMaterialType
 import com.bitnib.studio.voxel.VoxelMath
 import com.bitnib.studio.voxel.VoxelRaycastHit
 import com.bitnib.studio.voxel.VoxelToolKind
+import com.bitnib.studio.voxel.engine.VoxelGlbExport
+import com.bitnib.studio.voxel.engine.VoxelLiveSession
 import com.bitnib.studio.voxel.engine.VoxelNativeEngine
+import com.bitnib.studio.voxel.engine.VoxelObjExport
 import com.bitnib.studio.voxel.render.VoxelCamera
 import com.bitnib.studio.voxel.render.VoxelGestures
 import com.bitnib.studio.voxel.render.ShadowQuality
@@ -84,8 +87,10 @@ class VoxelViewModel(
     /**
      * Phase 3 ShaderMod state. The GL thread reads it every frame, and every
      * setter writes through [requestRender] so a toggle is visible immediately.
+     * Seeded from [VoxelLiveSession] so an MCP `voxel_set_shader` call made before
+     * the 3D view opened still applies.
      */
-    var shaderMod by mutableStateOf(ShaderModConfig())
+    var shaderMod by mutableStateOf(VoxelLiveSession.shaderConfig)
         private set
 
     /** Per-vertex voxel AO, mirrored from [shaderMod] for the HUD quick pill. */
@@ -120,6 +125,8 @@ class VoxelViewModel(
     var showShaderSheet by mutableStateOf(false)
         private set
     var showRenderSheet by mutableStateOf(false)
+        private set
+    var showIoSheet by mutableStateOf(false)
         private set
 
     /** Live camera angles for the interactive camera cube. */
@@ -161,6 +168,10 @@ class VoxelViewModel(
         camera.applyPreset(CameraPreset.ISO, info)
         camera.orthographic = shaderMod.orthographic
         syncCameraState()
+        // The MCP bridge has no ViewModel reference, so the live viewport
+        // publishes its shader sink here while 3D is mounted.
+        VoxelLiveSession.shaderConfig = shaderMod
+        VoxelLiveSession.shaderApplier = { config -> applyShaderMod(config) }
     }
 
     fun refreshFromEngine() {
@@ -705,8 +716,15 @@ class VoxelViewModel(
     /** Single write path for the render config, so the camera never desyncs. */
     private fun applyShaderMod(next: ShaderModConfig) {
         shaderMod = next
+        VoxelLiveSession.shaderConfig = next
         camera.orthographic = next.orthographic
         requestRender()
+    }
+
+    /** Entry point for out-of-band shader changes (MCP `voxel_set_shader`). */
+    fun applyShaderConfig(next: ShaderModConfig) {
+        applyShaderMod(next)
+        statusMessage = "${next.preset.label}: ${next.preset.mood}"
     }
 
     fun setShaderPreset(preset: ShaderPreset) {
@@ -764,6 +782,44 @@ class VoxelViewModel(
     fun closeRenderSheet() {
         showRenderSheet = false
     }
+
+    fun openIoSheet() {
+        showIoSheet = true
+    }
+
+    fun closeIoSheet() {
+        showIoSheet = false
+    }
+
+    // ---- Model files (.vox / .glb / .obj) ----------------------------------
+
+    /**
+     * Replaces the whole document with a MagicaVoxel file. The native loader
+     * resets the volume, palette and Undo history, so the camera is re-fitted
+     * around the imported bounds.
+     */
+    fun importVox(bytes: ByteArray): Boolean {
+        val ok = VoxelNativeEngine.loadVox(bytes)
+        if (!ok) {
+            statusMessage = "Could not read that .vox file"
+            return false
+        }
+        anchor = null
+        axisAnchor = null
+        refreshFromEngine()
+        camera.applyPreset(cameraPreset ?: CameraPreset.ISO, info)
+        syncCameraState()
+        requestRender()
+        statusMessage =
+            "Imported .vox ${info.width}\u00D7${info.height}\u00D7${info.depth} \u00B7 ${info.filledVoxels} voxels"
+        return true
+    }
+
+    fun exportVoxBytes(): ByteArray = VoxelNativeEngine.exportVox()
+
+    fun exportGlbResult(): VoxelGlbExport = VoxelNativeEngine.exportGlb()
+
+    fun exportObjTexts(): VoxelObjExport = VoxelNativeEngine.exportObj()
 
     /** Export results and other out-of-band notices land in the HUD status pill. */
     fun setStatus(message: String) {

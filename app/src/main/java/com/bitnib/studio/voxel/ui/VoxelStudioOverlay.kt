@@ -93,6 +93,10 @@ fun VoxelStudioOverlay(
         VoxelRenderSheet(vm, canvasView) { vm.closeRenderSheet() }
     }
 
+    if (vm.showIoSheet) {
+        VoxelIoSheet(vm) { vm.closeIoSheet() }
+    }
+
     if (vm.showExtrude2DDialog) {
         Extrude2DTo3DDialog(
             vm = vm,
@@ -199,6 +203,11 @@ private fun BoxScope.TopHudBar(
                 label = "Render",
                 active = vm.showRenderSheet,
                 onClick = { vm.openRenderSheet() }
+            )
+            HudButton(
+                label = "Files",
+                active = vm.showIoSheet,
+                onClick = { vm.openIoSheet() }
             )
             HudButton(
                 label = "New 32\u00B3",
@@ -694,7 +703,8 @@ internal fun HudButton(
     active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    sublabel: String? = null
+    sublabel: String? = null,
+    enabled: Boolean = true
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -710,7 +720,7 @@ internal fun HudButton(
                 if (active) StudioColors.AccentPrimary else StudioColors.Border,
                 RoundedCornerShape(8.dp)
             )
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 6.dp, vertical = 3.dp)
     ) {
         Text(
@@ -718,7 +728,11 @@ internal fun HudButton(
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
-            color = if (active) StudioColors.AccentPrimary else StudioColors.TextPrimary
+            color = when {
+                !enabled -> StudioColors.TextMuted
+                active -> StudioColors.AccentPrimary
+                else -> StudioColors.TextPrimary
+            }
         )
         if (sublabel != null) {
             Text(

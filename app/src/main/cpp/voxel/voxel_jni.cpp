@@ -13,6 +13,7 @@
 #include "voxel_raycast.h"
 #include "voxel_tools.h"
 #include "voxel_volume.h"
+#include "vox_io.h"
 
 namespace {
 
@@ -552,6 +553,155 @@ Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeGetUndoBytes(JNIEnv*
     auto& e = voxelEngine();
     std::lock_guard<std::mutex> lock(e.mtx);
     return static_cast<jlong>(e.undo.byteSize());
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeSaveVox(JNIEnv* env, jobject) {
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    const std::vector<uint8_t> bytes = bv::saveVox(e.volume, e.palette);
+    return toByteArray(env, bytes);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeLoadVox(
+        JNIEnv* env, jobject, jbyteArray bytes) {
+    if (bytes == nullptr) return JNI_FALSE;
+    const jsize length = env->GetArrayLength(bytes);
+    if (length <= 0) return JNI_FALSE;
+    std::vector<uint8_t> raw(static_cast<size_t>(length));
+    env->GetByteArrayRegion(bytes, 0, length, reinterpret_cast<jbyte*>(raw.data()));
+
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    if (!bv::loadVox(raw.data(), raw.size(), e.volume, e.palette)) return JNI_FALSE;
+    // Stale page meshes are keyed by the old chunk grid, and the imported file is
+    // a clean document: no history, everything queued for a remesh.
+    e.chunkMeshes.clear();
+    e.undo.clear();
+    e.volume.markAllChunksDirty();
+    e.bump();
+    return JNI_TRUE;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeUsedSlots(JNIEnv* env, jobject) {
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    std::vector<uint8_t> seen(static_cast<size_t>(bv::kPaletteSize), 0);
+    for (int chunkIndex = 0; chunkIndex < e.volume.chunkCount(); ++chunkIndex) {
+        const uint8_t* voxels = e.volume.chunkVoxels(chunkIndex);
+        if (voxels == nullptr) continue;
+        for (int i = 0; i < bv::kChunkVolume; ++i) {
+            if (voxels[i] != 0) seen[voxels[i]] = 1;
+        }
+    }
+    std::vector<jint> slots;
+    for (int slot = 1; slot < bv::kPaletteSize; ++slot) {
+        if (seen[static_cast<size_t>(slot)]) slots.push_back(slot);
+    }
+    return toIntArray(env, slots);
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeBuildAllChunkMeshes(JNIEnv* env, jobject) {
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    std::vector<jint> summary;
+    summary.reserve(static_cast<size_t>(e.volume.chunkCount()) * 7);
+    for (int chunkIndex = 0; chunkIndex < e.volume.chunkCount(); ++chunkIndex) {
+        int cx = 0, cy = 0, cz = 0;
+        e.chunkCoords(chunkIndex, cx, cy, cz);
+        bv::VoxelChunkMesh& mesh = e.chunkMeshes[chunkIndex];
+        e.mesher.buildChunk(e.volume, e.palette, cx, cy, cz, mesh);
+        summary.push_back(cx);
+        summary.push_back(cy);
+        summary.push_back(cz);
+        summary.push_back(static_cast<jint>(mesh.opaqueVertices.size()));
+        summary.push_back(static_cast<jint>(mesh.opaqueIndices.size()));
+        summary.push_back(static_cast<jint>(mesh.translucentVertices.size()));
+        summary.push_back(static_cast<jint>(mesh.translucentIndices.size()));
+    }
+    return toIntArray(env, summary);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeSetVoxels(
+        JNIEnv* env, jobject, jintArray xs, jintArray ys, jintArray zs, jintArray slots) {
+    if (xs == nullptr || ys == nullptr || zs == nullptr || slots == nullptr) return 0;
+    const jsize count = env->GetArrayLength(xs);
+    if (count <= 0 || env->GetArrayLength(ys) < count || env->GetArrayLength(zs) < count ||
+        env->GetArrayLength(slots) < count) {
+        return 0;
+    }
+    std::vector<jint> rawX(static_cast<size_t>(count));
+    std::vector<jint> rawY(static_cast<size_t>(count));
+    std::vector<jint> rawZ(static_cast<size_t>(count));
+    std::vector<jint> rawSlot(static_cast<size_t>(count));
+    env->GetIntArrayRegion(xs, 0, count, rawX.data());
+    env->GetIntArrayRegion(ys, 0, count, rawY.data());
+    env->GetIntArrayRegion(zs, 0, count, rawZ.data());
+    env->GetIntArrayRegion(slots, 0, count, rawSlot.data());
+
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    e.undo.beginEntry();
+    int changed = 0;
+    for (jsize i = 0; i < count; ++i) {
+        const int x = rawX[static_cast<size_t>(i)];
+        const int y = rawY[static_cast<size_t>(i)];
+        const int z = rawZ[static_cast<size_t>(i)];
+        if (!e.volume.inBounds(x, y, z)) continue;
+        const int value = rawSlot[static_cast<size_t>(i)];
+        const uint8_t slot = static_cast<uint8_t>(value < 0 ? 0 : (value > 255 ? 255 : value));
+        const int64_t index = e.volume.flatIndex(x, y, z);
+        if (index < 0) continue;
+        const uint8_t old = e.volume.voxel(x, y, z);
+        if (old == slot) continue;
+        if (e.volume.setVoxel(x, y, z, slot)) {
+            e.undo.record(index, old, slot);
+            ++changed;
+        }
+    }
+    e.undo.commitEntry();
+    if (changed > 0) e.bump();
+    return changed;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_bitnib_studio_voxel_engine_VoxelNativeEngine_nativeCarveVoxels(
+        JNIEnv* env, jobject, jintArray xs, jintArray ys, jintArray zs) {
+    if (xs == nullptr || ys == nullptr || zs == nullptr) return 0;
+    const jsize count = env->GetArrayLength(xs);
+    if (count <= 0 || env->GetArrayLength(ys) < count || env->GetArrayLength(zs) < count) return 0;
+    std::vector<jint> rawX(static_cast<size_t>(count));
+    std::vector<jint> rawY(static_cast<size_t>(count));
+    std::vector<jint> rawZ(static_cast<size_t>(count));
+    env->GetIntArrayRegion(xs, 0, count, rawX.data());
+    env->GetIntArrayRegion(ys, 0, count, rawY.data());
+    env->GetIntArrayRegion(zs, 0, count, rawZ.data());
+
+    auto& e = voxelEngine();
+    std::lock_guard<std::mutex> lock(e.mtx);
+    e.undo.beginEntry();
+    int changed = 0;
+    for (jsize i = 0; i < count; ++i) {
+        const int x = rawX[static_cast<size_t>(i)];
+        const int y = rawY[static_cast<size_t>(i)];
+        const int z = rawZ[static_cast<size_t>(i)];
+        if (!e.volume.inBounds(x, y, z)) continue;
+        const int64_t index = e.volume.flatIndex(x, y, z);
+        if (index < 0) continue;
+        const uint8_t old = e.volume.voxel(x, y, z);
+        if (old == 0) continue;
+        if (e.volume.setVoxel(x, y, z, 0)) {
+            e.undo.record(index, old, 0);
+            ++changed;
+        }
+    }
+    e.undo.commitEntry();
+    if (changed > 0) e.bump();
+    return changed;
 }
 
 } // extern "C"

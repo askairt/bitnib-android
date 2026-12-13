@@ -23,19 +23,31 @@ enum class ShadowQuality(val label: String, val resolution: Int) {
  * ShaderMod moods. [CUSTOM] is the state a config lands in once a single toggle
  * is overridden, and is never offered as a chip.
  */
-enum class ShaderPreset(val label: String, val chipLabel: String, val mood: String) {
-    VANILLA("Vanilla", "Vanilla", "Crisp neutral daylight"),
-    BSL_WARM("BSL-Warm", "BSL-Warm", "Golden-hour sun, warm bounce, soft fog"),
-    NIGHT_EMISSIVE("Night-Emissive", "Night", "Moonlit blue ambient, strong emissive glow"),
-    TOY_CLAY("Toy-Clay", "Clay", "Matte studio key+rim, strong AO"),
-    UNLIT_FAST("Unlit-Fast", "Fast", "Flat albedo + subtle face shading (max FPS)"),
-    CUSTOM("Custom", "Custom", "Individual overrides");
+enum class ShaderPreset(
+    val label: String,
+    val chipLabel: String,
+    val mood: String,
+    /** Stable snake_case name the MCP `voxel_set_shader` tool uses. */
+    val wireName: String
+) {
+    VANILLA("Vanilla", "Vanilla", "Crisp neutral daylight", "vanilla"),
+    BSL_WARM("BSL-Warm", "BSL-Warm", "Golden-hour sun, warm bounce, soft fog", "bsl_warm"),
+    NIGHT_EMISSIVE("Night-Emissive", "Night", "Moonlit blue ambient, strong emissive glow", "night_emissive"),
+    TOY_CLAY("Toy-Clay", "Clay", "Matte studio key+rim, strong AO", "toy_clay"),
+    UNLIT_FAST("Unlit-Fast", "Fast", "Flat albedo + subtle face shading (max FPS)", "unlit_fast"),
+    CUSTOM("Custom", "Custom", "Individual overrides", "custom");
 
     val selectable: Boolean get() = this != CUSTOM
 
     companion object {
         /** The five presets the sheet offers, in HUD order. */
         val chips: List<ShaderPreset> = entries.filter { it.selectable }
+
+        fun fromWireName(name: String?): ShaderPreset? {
+            if (name.isNullOrBlank()) return null
+            val clean = name.trim().lowercase().replace('-', '_')
+            return entries.firstOrNull { it.wireName == clean || it.name.lowercase() == clean }
+        }
     }
 }
 

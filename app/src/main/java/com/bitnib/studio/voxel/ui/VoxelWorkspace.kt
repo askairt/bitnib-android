@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +16,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.bitnib.studio.ui.StudioColors
+import com.bitnib.studio.voxel.engine.VoxelLiveSession
+import com.bitnib.studio.voxel.engine.VoxelNativeEngine
+import com.bitnib.studio.voxel.engine.VoxelSnapshotRenderer
+import com.bitnib.studio.voxel.engine.VoxelTurntableRenderer
 import com.bitnib.studio.voxel.render.VoxelCanvasView
 
 /**
@@ -46,6 +51,38 @@ fun VoxelWorkspace(
             canvasView?.onHostPause()
             canvasView?.detachFromViewModel()
             canvasView = null
+        }
+    }
+
+    // While the GL surface is up it owns the offscreen render hooks the MCP
+    // bridge calls, and it mirrors native revision bumps (including MCP-driven
+    // edits) back into the HUD and a redraw request.
+    LaunchedEffect(canvasView) {
+        val view = canvasView ?: return@LaunchedEffect
+        VoxelLiveSession.shaderApplier = { config -> vm.applyShaderConfig(config) }
+        // A `voxel_set_shader` call made while 3D was closed only reached the
+        // session store, so the re-opened viewport adopts it here.
+        val sessionShader = VoxelLiveSession.shaderConfig
+        if (sessionShader != vm.shaderMod) vm.applyShaderConfig(sessionShader)
+        VoxelLiveSession.snapshotRenderer =
+            VoxelSnapshotRenderer { width, height, transparent, yaw, pitch, onPixels ->
+                view.renderSnapshotArgbAsync(width, height, transparent, yaw, pitch) { pixels, _, _ ->
+                    onPixels(pixels)
+                }
+            }
+        VoxelLiveSession.turntableRenderer =
+            VoxelTurntableRenderer { size, frames, transparent, onFrame, onDone ->
+                view.renderTurntableAsync(size, frames, transparent, onFrame, onDone)
+            }
+        try {
+            VoxelNativeEngine.revision.collect {
+                vm.refreshFromEngine()
+                view.queueSync()
+            }
+        } finally {
+            VoxelLiveSession.shaderApplier = null
+            VoxelLiveSession.snapshotRenderer = null
+            VoxelLiveSession.turntableRenderer = null
         }
     }
 

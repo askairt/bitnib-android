@@ -5,6 +5,13 @@ import com.bitnib.studio.engine.SpriteCommandTarget
 import com.bitnib.studio.storage.DecodedImage
 import com.bitnib.studio.storage.StorageExporter
 import com.bitnib.studio.storage.TilesetExporter
+import com.bitnib.studio.voxel.VoxelMaterial
+import com.bitnib.studio.voxel.VoxelMaterialType
+import com.bitnib.studio.voxel.engine.VoxelCellEdit
+import com.bitnib.studio.voxel.engine.VoxelCommandTarget
+import com.bitnib.studio.voxel.render.ShaderModConfig
+import com.bitnib.studio.voxel.render.ShaderPreset
+import com.bitnib.studio.voxel.render.ShadowQuality
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,10 +33,15 @@ data class McpLogEntry(
 
 /**
  * Pure JSON-RPC 2.0 / MCP (2025-03-26) protocol handler wired directly to [SpriteCommandTarget].
+ *
+ * [voxelEngine] is optional so existing 2D-only call sites and the 2D unit tests
+ * keep working unchanged; the app bridge passes the native voxel engine and the
+ * `voxel_*` tools light up.
  */
 class McpProtocol(
     private val engine: SpriteCommandTarget,
     private val serverVersion: String = DEFAULT_SERVER_VERSION,
+    private val voxelEngine: VoxelCommandTarget? = null,
     private val pngEncoder: (IntArray, Int, Int, Int) -> ByteArray = { pixels, w, h, scale ->
         StorageExporter.encodePngBytes(pixels, w, h, scale)
     },
@@ -72,9 +84,12 @@ class McpProtocol(
     private fun buildInstructions(): String =
         "Bitnib v$serverVersion ($toolCount tools, 4 resources, 4 prompts, hash $toolsHash) is live on device. " +
             "Always inspect available tools via `tools/list` (or `GET /tools`), resources via `resources/list`, and templates via `prompts/list`. " +
-            "Recommended workflow: 1) Read `bitnib://sprite/info` or call `get_sprite_info`. " +
+            "Recommended 2D workflow: 1) Read `bitnib://sprite/info` or call `get_sprite_info`. " +
             "2) Prefer `draw_grid`, `draw_image`, or `batch_calls` (transactional multi-step edits in 1 HTTP call & 1 Undo step). " +
-            "3) Visually verify results with `export_png` / `render_preview` / `export_gif`."
+            "3) Visually verify results with `export_png` / `render_preview` / `export_gif`. " +
+            "3D workflow: `voxel_get_info` to inspect the volume, then sculpt with `voxel_set_voxels` / `voxel_box` / " +
+            "`voxel_line` / `voxel_carve` / `voxel_fill`, paint with `voxel_set_material`, relight with `voxel_set_shader`, " +
+            "verify with `voxel_render_png` / `voxel_render_turntable_gif`, and ship with `voxel_export_vox` / `voxel_export_glb`."
 
     fun clearLogs() {
         _logs.value = emptyList()
@@ -902,7 +917,9 @@ class McpProtocol(
                     textContent("{\"ok\":$ok}")
                 }
 
-                else -> {
+                else -> if (name.startsWith("voxel_")) {
+                    executeVoxelTool(name, args)
+                } else {
                     appendLog(name, "Unknown tool: $name", false)
                     textContent("Unknown tool: $name", isError = true)
                 }
@@ -912,6 +929,428 @@ class McpProtocol(
             textContent("Tool '$name' failed: ${e.message}", isError = true)
         }
     }
+
+    // ---- Voxel tools -------------------------------------------------------
+
+    /**
+     * Bitnib Voxel tool family. Every mutation goes through [VoxelCommandTarget],
+     * so these run identically against the native engine and a JVM test fake.
+     */
+    private fun executeVoxelTool(name: String, args: JSONObject): JSONObject {
+        val voxel = voxelEngine
+            ?: return textContent(
+                "Voxel engine is not attached to this session (3D mode unavailable)",
+                isError = true
+            )
+        return try {
+            when (name) {
+                "voxel_new" -> {
+                    val width = args.optInt("width", 32).coerceIn(1, 128)
+                    val height = args.optInt("height", 32).coerceIn(1, 128)
+                    val depth = args.optInt("depth", 32).coerceIn(1, 128)
+                    val preset = args.optString("preset", "mascot").lowercase()
+                    val ok = voxel.createVolume(width, height, depth, preset)
+                    appendLog(name, "New volume ${width}x${height}x${depth} ($preset)", ok)
+                    textContent(
+                        JSONObject()
+                            .put("ok", ok)
+                            .put("width", width)
+                            .put("height", height)
+                            .put("depth", depth)
+                            .put("preset", preset)
+                            .toString()
+                    )
+                }
+
+                "voxel_get_info" -> {
+                    appendLog(name, "Inspected voxel volume", true)
+                    textContent(voxel.infoJson())
+                }
+
+                "voxel_set_voxels" -> {
+                    val cells = parseVoxelCells(args, defaultSlot = args.optInt("slot", 1))
+                    val changed = voxel.setCells(cells)
+                    appendLog(name, "Set $changed/${cells.size} voxels (1 Undo step)", true)
+                    textContent(
+                        JSONObject()
+                            .put("ok", true)
+                            .put("changed", changed)
+                            .put("requested", cells.size)
+                            .put("undoSteps", 1)
+                            .toString()
+                    )
+                }
+
+                "voxel_box" -> {
+                    val slot = args.optInt("slot", 1).coerceIn(1, 255)
+                    val filled = args.optBoolean("filled", true)
+                    val changed = voxel.boxRegion(
+                        args.optInt("x0", 0), args.optInt("y0", 0), args.optInt("z0", 0),
+                        args.optInt("x1", 0), args.optInt("y1", 0), args.optInt("z1", 0),
+                        slot, filled
+                    )
+                    appendLog(name, "Box placed ($changed voxels)", true)
+                    textContent(
+                        JSONObject()
+                            .put("ok", changed > 0)
+                            .put("changed", changed)
+                            .put("slot", slot)
+                            .put("filled", filled)
+                            .toString()
+                    )
+                }
+
+                "voxel_line" -> {
+                    val slot = args.optInt("slot", 1).coerceIn(1, 255)
+                    val changed = voxel.lineRun(
+                        args.optInt("x0", 0), args.optInt("y0", 0), args.optInt("z0", 0),
+                        args.optInt("x1", 0), args.optInt("y1", 0), args.optInt("z1", 0),
+                        slot
+                    )
+                    appendLog(name, "Line drawn ($changed voxels)", true)
+                    textContent(
+                        JSONObject()
+                            .put("ok", changed > 0)
+                            .put("changed", changed)
+                            .put("slot", slot)
+                            .toString()
+                    )
+                }
+
+                "voxel_carve" -> {
+                    val explicit = parseVoxelCells(args, defaultSlot = 0)
+                    val cells = if (explicit.isNotEmpty()) explicit else expandBoxCells(args)
+                    val changed = voxel.carveCells(cells)
+                    appendLog(name, "Carved $changed/${cells.size} voxels (1 Undo step)", true)
+                    textContent(
+                        JSONObject()
+                            .put("ok", true)
+                            .put("changed", changed)
+                            .put("requested", cells.size)
+                            .put("undoSteps", 1)
+                            .toString()
+                    )
+                }
+
+                "voxel_fill" -> {
+                    val slot = args.optInt("slot", 1).coerceIn(1, 255)
+                    val changed = voxel.floodFillRegion(
+                        args.optInt("x", 0),
+                        args.optInt("y", 0),
+                        args.optInt("z", 0),
+                        slot
+                    )
+                    appendLog(name, "Flood filled $changed voxels", true)
+                    textContent(
+                        JSONObject()
+                            .put("ok", true)
+                            .put("changed", changed)
+                            .put("slot", slot)
+                            .toString()
+                    )
+                }
+
+                "voxel_set_material" -> {
+                    val slot = args.optInt("slot", -1)
+                    if (slot <= 0 || slot >= 256) {
+                        textContent("slot must be 1..255", isError = true)
+                    } else {
+                        val current = voxel.material(slot)
+                        val color = args.optString("color", "")
+                        val typeName = args.optString("type", "")
+                        val parsedColor = if (color.isNotBlank()) parseVoxelColor(color) else null
+                        val material = current.copy(
+                            colorArgb = parsedColor ?: current.colorArgb,
+                            type = materialTypeFromName(typeName) ?: current.type,
+                            roughness = args.optFloatOr("roughness", current.roughness).coerceIn(0f, 1f),
+                            metallic = args.optFloatOr("metallic", current.metallic).coerceIn(0f, 1f),
+                            emission = args.optFloatOr("emission", current.emission).coerceIn(0f, 8f),
+                            opacity = args.optFloatOr("opacity", current.opacity).coerceIn(0f, 1f),
+                            ior = args.optFloatOr("ior", current.ior).coerceIn(1f, 3f)
+                        )
+                        val ok = voxel.setMaterial(slot, material)
+                        appendLog(name, "Material #$slot ${material.type.name.lowercase()}", ok)
+                        textContent(
+                            JSONObject()
+                                .put("ok", ok)
+                                .put("slot", slot)
+                                .put("type", material.type.name.lowercase())
+                                .put("color", String.format(Locale.US, "#%08X", material.colorArgb))
+                                .put("roughness", material.roughness.toDouble())
+                                .put("metallic", material.metallic.toDouble())
+                                .put("emission", material.emission.toDouble())
+                                .put("opacity", material.opacity.toDouble())
+                                .put("ior", material.ior.toDouble())
+                                .toString()
+                        )
+                    }
+                }
+
+                "voxel_set_shader" -> {
+                    var config = voxel.shaderConfig()
+                    ShaderPreset.fromWireName(args.optString("preset", ""))?.let { preset ->
+                        config = config.withPreset(preset)
+                    }
+                    if (args.has("shadows")) {
+                        val quality = shadowQualityFromName(args.optString("shadows", ""))
+                        if (quality != null) config = config.withShadowQuality(quality)
+                    }
+                    if (args.has("ao")) config = config.withAo(args.optBoolean("ao"))
+                    if (args.has("bloom")) config = config.withBloom(args.optBoolean("bloom"))
+                    if (args.has("water_fx")) config = config.withWaterGlassFx(args.optBoolean("water_fx"))
+                    if (args.has("sky_fog")) config = config.withSkyAndFog(args.optBoolean("sky_fog"))
+                    if (args.has("sun_elevation")) {
+                        config = config.withSunElevation(args.optDouble("sun_elevation").toFloat())
+                    }
+                    if (args.has("sun_azimuth")) {
+                        config = config.withSunAzimuth(args.optDouble("sun_azimuth").toFloat())
+                    }
+                    if (args.has("exposure")) {
+                        config = config.withExposure(args.optDouble("exposure").toFloat())
+                    }
+                    if (args.has("projection")) {
+                        config = config.withOrthographic(
+                            args.optString("projection").equals("ortho", ignoreCase = true)
+                        )
+                    }
+                    val applied = voxel.applyShader(config)
+                    appendLog(name, "Shader ${applied.preset.wireName}", true)
+                    textContent(shaderJson(applied).toString())
+                }
+
+                "voxel_from_2d" -> {
+                    val sprite = engine.getSpriteInfo()
+                    val mode = args.optString("mode", "extrude").lowercase()
+                    val layerStack = mode == "layer_stack"
+                    val depth = args.optInt("depth", 4).coerceIn(1, 16)
+                    val upright = args.optBoolean("upright", true)
+                    val frameCount = if (layerStack) sprite.frameCount.coerceAtLeast(1) else 1
+                    val frames = ArrayList<IntArray>(frameCount)
+                    var readError = false
+                    for (index in 0 until frameCount) {
+                        val frame = if (layerStack) index else sprite.activeFrame
+                        val pixels = runCatching { engine.getCompositeRgba(frame, 0) }.getOrNull()
+                        if (pixels == null) {
+                            readError = true
+                            break
+                        }
+                        frames.add(pixels)
+                    }
+                    if (readError) {
+                        textContent("Could not read the active 2D sprite", isError = true)
+                    } else {
+                        val changed = voxel.extrude2D(
+                            frames, sprite.width, sprite.height, layerStack, depth, upright
+                        )
+                        appendLog(name, "2D->3D $mode ($changed voxels)", true)
+                        textContent(
+                            JSONObject()
+                                .put("ok", changed > 0)
+                                .put("changed", changed)
+                                .put("mode", if (layerStack) "layer_stack" else "extrude")
+                                .put("depth", depth)
+                                .put("upright", upright)
+                                .put("srcWidth", sprite.width)
+                                .put("srcHeight", sprite.height)
+                                .toString()
+                        )
+                    }
+                }
+
+                "voxel_export_vox" -> {
+                    val bytes = voxel.exportVox()
+                    val base64 = Base64.getEncoder().encodeToString(bytes)
+                    appendLog(name, "Exported .vox (${bytes.size} bytes)", bytes.isNotEmpty())
+                    textContent(
+                        JSONObject()
+                            .put("ok", bytes.isNotEmpty())
+                            .put("format", "vox")
+                            .put("byteSize", bytes.size)
+                            .put("base64", base64)
+                            .toString()
+                    )
+                }
+
+                "voxel_export_glb" -> {
+                    val result = voxel.exportGlb()
+                    val base64 = Base64.getEncoder().encodeToString(result.bytes)
+                    appendLog(
+                        name,
+                        "Exported .glb (${result.triangleCount} tris, ${result.materialCount} mats)",
+                        result.bytes.isNotEmpty()
+                    )
+                    textContent(
+                        JSONObject()
+                            .put("ok", result.bytes.isNotEmpty())
+                            .put("format", "glb")
+                            .put("byteSize", result.bytes.size)
+                            .put("triangleCount", result.triangleCount)
+                            .put("materialCount", result.materialCount)
+                            .put("vertexCount", result.vertexCount)
+                            .put("base64", base64)
+                            .toString()
+                    )
+                }
+
+                "voxel_render_png" -> {
+                    val width = args.optInt("width", 720).coerceIn(64, 2048)
+                    val height = args.optInt("height", 720).coerceIn(64, 2048)
+                    val transparent = args.optBoolean("transparent", false)
+                    val yaw = if (args.has("yaw")) args.optDouble("yaw").toFloat() else Float.NaN
+                    val pitch = if (args.has("pitch")) args.optDouble("pitch").toFloat() else Float.NaN
+                    val pixels = voxel.renderPng(width, height, transparent, yaw, pitch)
+                    if (pixels == null) {
+                        appendLog(name, "No live GL viewport", false)
+                        textContent(
+                            "Voxel render needs the live 3D viewport; open 3D mode and retry",
+                            isError = true
+                        )
+                    } else {
+                        val png = pngEncoder(pixels, width, height, 1)
+                        val base64 = Base64.getEncoder().encodeToString(png)
+                        appendLog(name, "Rendered voxel PNG ${width}x$height", true)
+                        imageContent(
+                            base64 = base64,
+                            mimeType = "image/png",
+                            caption = "Rendered voxel frame ${width}x$height (${png.size} bytes)"
+                        )
+                    }
+                }
+
+                "voxel_render_turntable_gif" -> {
+                    val frames = args.optInt("frames", 24).coerceIn(2, 120)
+                    val fps = args.optInt("fps", 12).coerceIn(1, 60)
+                    val size = args.optInt("size", 360).coerceIn(64, 1024)
+                    val gif = voxel.renderTurntableGif(frames, fps, size)
+                    if (gif == null) {
+                        appendLog(name, "No live GL viewport", false)
+                        textContent(
+                            "Turntable render needs the live 3D viewport; open 3D mode and retry",
+                            isError = true
+                        )
+                    } else {
+                        val base64 = Base64.getEncoder().encodeToString(gif)
+                        appendLog(name, "Rendered turntable $frames frames", true)
+                        imageContent(
+                            base64 = base64,
+                            mimeType = "image/gif",
+                            caption = "Turntable GIF ${size}x$size, $frames frames @ $fps fps " +
+                                "(${gif.size} bytes, ${frames * 1000 / fps} ms loop)"
+                        )
+                    }
+                }
+
+                else -> {
+                    appendLog(name, "Unknown voxel tool: $name", false)
+                    textContent("Unknown voxel tool: $name", isError = true)
+                }
+            }
+        } catch (e: Exception) {
+            appendLog(name, "Error: ${e.message}", false)
+            textContent("Voxel tool '$name' failed: ${e.message}", isError = true)
+        }
+    }
+
+    private fun shaderJson(config: ShaderModConfig): JSONObject =
+        JSONObject()
+            .put("ok", true)
+            .put("preset", config.preset.wireName)
+            .put("shadows", config.shadows.name.lowercase())
+            .put("ao", config.aoEnabled)
+            .put("bloom", config.bloom)
+            .put("water_fx", config.waterGlassFx)
+            .put("sky_fog", config.skyAndFog)
+            .put("sun_elevation", config.sunElevationDeg.toDouble())
+            .put("sun_azimuth", config.sunAzimuthDeg.toDouble())
+            .put("exposure", config.exposureEv.toDouble())
+            .put("projection", if (config.orthographic) "ortho" else "persp")
+
+    /**
+     * Voxel material colours follow the Blender/Unity convention: `#RRGGBB` or
+     * `#AARRGGBB` (alpha first), unlike the 2D sprite tools' `#RRGGBBAA`.
+     */
+    private fun parseVoxelColor(hex: String): Int? = runCatching {
+        val clean = hex.trim().removePrefix("#")
+        when (clean.length) {
+            6 -> (0xFF shl 24) or clean.toLong(16).toInt()
+            8 -> clean.toLong(16).toInt()
+            else -> null
+        }
+    }.getOrNull()
+
+    private fun materialTypeFromName(name: String): VoxelMaterialType? = when (name.trim().lowercase()) {        "matte", "diffuse" -> VoxelMaterialType.MATTE
+        "metal", "metallic" -> VoxelMaterialType.METAL
+        "glass" -> VoxelMaterialType.GLASS
+        "water" -> VoxelMaterialType.WATER
+        "emissive", "emit" -> VoxelMaterialType.EMISSIVE
+        else -> null
+    }
+
+    private fun shadowQualityFromName(name: String): ShadowQuality? {
+        val clean = name.trim().lowercase()
+        return ShadowQuality.entries.firstOrNull {
+            it.name.lowercase() == clean || it.label.lowercase() == clean
+        }
+    }
+
+    /**
+     * Reads `{x, y, z, slot}` objects. A missing array yields an empty list so
+     * `voxel_carve` can fall back to its box-range form.
+     */
+    private fun parseVoxelCells(args: JSONObject, defaultSlot: Int): List<VoxelCellEdit> {
+        val array = args.optJSONArray("voxels") ?: return emptyList()
+        val cells = ArrayList<VoxelCellEdit>(minOf(array.length(), MAX_VOXEL_CELLS))
+        for (index in 0 until array.length()) {
+            if (cells.size >= MAX_VOXEL_CELLS) break
+            val item = array.optJSONObject(index) ?: continue
+            if (!item.has("x") || !item.has("y") || !item.has("z")) continue
+            val slot = if (item.has("slot")) item.optInt("slot", defaultSlot) else defaultSlot
+            cells.add(
+                VoxelCellEdit(
+                    x = item.optInt("x", 0),
+                    y = item.optInt("y", 0),
+                    z = item.optInt("z", 0),
+                    slot = slot.coerceIn(0, 255)
+                )
+            )
+        }
+        return cells
+    }
+
+    /** Expands `x0..z1` into cell edits for `voxel_carve`'s box form. */
+    private fun expandBoxCells(args: JSONObject): List<VoxelCellEdit> {
+        if (!args.has("x0") || !args.has("x1")) return emptyList()
+        val x0 = minOf(args.optInt("x0"), args.optInt("x1"))
+        val x1 = maxOf(args.optInt("x0"), args.optInt("x1"))
+        val y0 = minOf(args.optInt("y0"), args.optInt("y1"))
+        val y1 = maxOf(args.optInt("y0"), args.optInt("y1"))
+        val z0 = minOf(args.optInt("z0"), args.optInt("z1"))
+        val z1 = maxOf(args.optInt("z0"), args.optInt("z1"))
+        val span = (x1 - x0 + 1).toLong() * (y1 - y0 + 1).toLong() * (z1 - z0 + 1).toLong()
+        if (span <= 0 || span > MAX_VOXEL_CELLS) return emptyList()
+        val cells = ArrayList<VoxelCellEdit>(span.toInt())
+        for (z in z0..z1) {
+            for (y in y0..y1) {
+                for (x in x0..x1) cells.add(VoxelCellEdit(x, y, z))
+            }
+        }
+        return cells
+    }
+
+    private fun imageContent(base64: String, mimeType: String, caption: String): JSONObject =
+        JSONObject()
+            .put("isError", false)
+            .put(
+                "content",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("type", "image")
+                            .put("data", base64)
+                            .put("mimeType", mimeType)
+                    )
+                    .put(JSONObject().put("type", "text").put("text", caption))
+            )
 
     private fun textContent(text: String, isError: Boolean = false): JSONObject =
         JSONObject()
@@ -1158,6 +1597,9 @@ class McpProtocol(
         const val PROTOCOL_VERSION = "2025-03-26"
         const val SERVER_NAME = "bitnib-android"
         const val DEFAULT_SERVER_VERSION = "0.7.0"
+
+        /** One voxel tool call carries at most 64^3 cells so a batch stays bounded. */
+        const val MAX_VOXEL_CELLS = 64 * 64 * 64
 
         private fun computeToolsHash(serializedTools: String): String {
             val digest = MessageDigest.getInstance("SHA-256")
@@ -1737,6 +2179,199 @@ class McpProtocol(
             )
             put(toolDef("undo", "Undoes the most recent edit."))
             put(toolDef("redo", "Redoes the most recently undone edit."))
+            addVoxelTools(this)
+        }
+
+        /**
+         * Bitnib Voxel tool family. Registered unconditionally so `tools/list` is
+         * stable; calls without a live engine return a clear tool error.
+         */
+        private fun addVoxelTools(tools: JSONArray) {
+            tools.put(
+                toolDef(
+                    "voxel_new",
+                    "Creates a new voxel volume (max 128^3) and optionally reseeds the starter mascot.",
+                    JSONObject()
+                        .put("width", prop("integer", "Width in voxels (1..128, default 32)"))
+                        .put("height", prop("integer", "Height in voxels (Y-up, 1..128, default 32)"))
+                        .put("depth", prop("integer", "Depth in voxels (1..128, default 32)"))
+                        .put("preset", prop("string", "\"empty\" or \"mascot\" (default)")),
+                    emptyList()
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_get_info",
+                    "Returns voxel dimensions, non-empty voxel count, revision, shader preset, and used palette slots."
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_set_voxels",
+                    "Writes a batch of voxels as one Undo step. Slot 0 clears the cell.",
+                    JSONObject()
+                        .put(
+                            "voxels",
+                            JSONObject()
+                                .put("type", "array")
+                                .put("description", "Array of {x, y, z, slot} objects (slot 1..255, 0 clears)")
+                        )
+                        .put("slot", prop("integer", "Default slot when an entry omits one")),
+                    listOf("voxels")
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_box",
+                    "Fills or shells an inclusive two-corner box in one Undo step.",
+                    JSONObject()
+                        .put("x0", prop("integer", "Corner A X"))
+                        .put("y0", prop("integer", "Corner A Y"))
+                        .put("z0", prop("integer", "Corner A Z"))
+                        .put("x1", prop("integer", "Corner B X"))
+                        .put("y1", prop("integer", "Corner B Y"))
+                        .put("z1", prop("integer", "Corner B Z"))
+                        .put("slot", prop("integer", "Palette slot (1..255)"))
+                        .put("filled", prop("boolean", "true = solid (default), false = one-voxel shell")),
+                    listOf("x0", "y0", "z0", "x1", "y1", "z1")
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_line",
+                    "Draws a one-voxel-thick 3D line between two cells in one Undo step.",
+                    JSONObject()
+                        .put("x0", prop("integer", "Start X"))
+                        .put("y0", prop("integer", "Start Y"))
+                        .put("z0", prop("integer", "Start Z"))
+                        .put("x1", prop("integer", "End X"))
+                        .put("y1", prop("integer", "End Y"))
+                        .put("z1", prop("integer", "End Z"))
+                        .put("slot", prop("integer", "Palette slot (1..255)")),
+                    listOf("x0", "y0", "z0", "x1", "y1", "z1")
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_carve",
+                    "Clears a batch of voxels or a box range as one Undo step.",
+                    JSONObject()
+                        .put(
+                            "voxels",
+                            JSONObject()
+                                .put("type", "array")
+                                .put("description", "Array of {x, y, z} objects (max 64^3)")
+                        )
+                        .put("x0", prop("integer", "Optional box corner A X"))
+                        .put("y0", prop("integer", "Optional box corner A Y"))
+                        .put("z0", prop("integer", "Optional box corner A Z"))
+                        .put("x1", prop("integer", "Optional box corner B X"))
+                        .put("y1", prop("integer", "Optional box corner B Y"))
+                        .put("z1", prop("integer", "Optional box corner B Z")),
+                    emptyList()
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_fill",
+                    "Flood-fills the 6-connected region sharing the seed's slot with a new slot.",
+                    JSONObject()
+                        .put("x", prop("integer", "Seed X"))
+                        .put("y", prop("integer", "Seed Y"))
+                        .put("z", prop("integer", "Seed Z"))
+                        .put("slot", prop("integer", "Replacement palette slot (1..255)")),
+                    listOf("x", "y", "z", "slot")
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_set_material",
+                    "Sets a palette slot's PBR material: colour, family, roughness, metallic, emission, opacity, and IOR.",
+                    JSONObject()
+                        .put("slot", prop("integer", "Palette slot (1..255)"))
+                        .put("color", prop("string", "#RRGGBB or #AARRGGBB"))
+                        .put("type", prop("string", "matte | metal | glass | water | emissive"))
+                        .put("roughness", prop("number", "0..1"))
+                        .put("metallic", prop("number", "0..1"))
+                        .put("emission", prop("number", "0..8"))
+                        .put("opacity", prop("number", "0..1"))
+                        .put("ior", prop("number", "1..3")),
+                    listOf("slot")
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_set_shader",
+                    "Applies a ShaderMod preset and per-pass overrides to the live 3D viewport.",
+                    JSONObject()
+                        .put("preset", prop("string", "vanilla | bsl_warm | night_emissive | toy_clay | unlit_fast"))
+                        .put("shadows", prop("string", "off | med | high"))
+                        .put("ao", prop("boolean", "Voxel ambient occlusion"))
+                        .put("bloom", prop("boolean", "HDR bloom"))
+                        .put("water_fx", prop("boolean", "Animated water/glass distortion"))
+                        .put("sky_fog", prop("boolean", "Sky gradient and height fog"))
+                        .put("sun_elevation", prop("number", "Sun elevation in degrees (-15..90)"))
+                        .put("sun_azimuth", prop("number", "Sun azimuth in degrees"))
+                        .put("exposure", prop("number", "Exposure in EV (-3..3)"))
+                        .put("projection", prop("string", "persp | ortho")),
+                    emptyList()
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_from_2d",
+                    "Imports the active 2D sprite into the voxel volume (extrude or layer stack).",
+                    JSONObject()
+                        .put("mode", prop("string", "\"extrude\" (default) or \"layer_stack\""))
+                        .put("depth", prop("integer", "Extrude depth in voxels (1..16, default 4)"))
+                        .put("upright", prop("boolean", "true = upright on Y (default), false = flat relief")),
+                    emptyList()
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_export_vox",
+                    "Exports the volume as a MagicaVoxel .vox file and returns base64 bytes + size.",
+                    JSONObject(),
+                    emptyList()
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_export_glb",
+                    "Exports the greedy-meshed volume as glTF 2.0 binary and returns base64 bytes + triangle/material counts.",
+                    JSONObject(),
+                    emptyList()
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_render_png",
+                    "Renders the live 3D viewport offscreen to a PNG image block.",
+                    JSONObject()
+                        .put("width", prop("integer", "Render width (64..2048, default 720)"))
+                        .put("height", prop("integer", "Render height (64..2048, default 720)"))
+                        .put("transparent", prop("boolean", "Transparent background (default false)"))
+                        .put("yaw", prop("number", "Optional yaw override in degrees"))
+                        .put("pitch", prop("number", "Optional pitch override in degrees")),
+                    emptyList()
+                )
+            )
+            tools.put(
+                toolDef(
+                    "voxel_render_turntable_gif",
+                    "Renders a 360 degree turntable of the live viewport and returns an animated GIF image block.",
+                    JSONObject()
+                        .put("frames", prop("integer", "Frame count (2..120, default 24)"))
+                        .put("fps", prop("integer", "Frames per second (1..60, default 12)"))
+                        .put("size", prop("integer", "Square frame size (64..1024, default 360)")),
+                    emptyList()
+                )
+            )
         }
     }
 }
+
+/** Reads an optional JSON float, keeping [fallback] when the key is absent. */
+private fun JSONObject.optFloatOr(key: String, fallback: Float): Float =
+    if (has(key) && !isNull(key)) optDouble(key, fallback.toDouble()).toFloat() else fallback

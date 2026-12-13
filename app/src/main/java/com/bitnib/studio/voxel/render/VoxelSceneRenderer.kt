@@ -648,11 +648,30 @@ internal class VoxelSceneRenderer(
      * Renders one full-quality frame through the same pipeline into an RGBA8
      * target and returns it as top-down ARGB ints for a Bitmap. Runs on the GL
      * thread.
+     *
+     * [yawDeg]/[pitchDeg] temporarily orient the camera for the MCP render tool;
+     * null keeps the live view, and the camera is always restored afterwards.
      */
-    fun renderSnapshotArgb(width: Int, height: Int, transparent: Boolean): IntArray? {
-        val config = if (transparent) vm.shaderMod.copy(skyAndFog = false) else vm.shaderMod
-        val buffer = renderFrameToTarget(width, height, transparent, config) ?: return null
-        return VoxelPixelCodec.rgbaBottomUpToArgb(buffer, width, height, opaque = !transparent)
+    fun renderSnapshotArgb(
+        width: Int,
+        height: Int,
+        transparent: Boolean,
+        yawDeg: Float? = null,
+        pitchDeg: Float? = null
+    ): IntArray? {
+        val camera = vm.camera
+        val savedYaw = camera.yawDeg
+        val savedPitch = camera.pitchDeg
+        if (yawDeg != null) camera.yawDeg = yawDeg
+        if (pitchDeg != null) camera.pitchDeg = pitchDeg
+        try {
+            val config = if (transparent) vm.shaderMod.copy(skyAndFog = false) else vm.shaderMod
+            val buffer = renderFrameToTarget(width, height, transparent, config) ?: return null
+            return VoxelPixelCodec.rgbaBottomUpToArgb(buffer, width, height, opaque = !transparent)
+        } finally {
+            camera.yawDeg = savedYaw
+            camera.pitchDeg = savedPitch
+        }
     }
 
     /**

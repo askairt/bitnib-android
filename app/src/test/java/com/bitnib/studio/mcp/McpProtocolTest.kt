@@ -20,7 +20,8 @@ import java.util.Base64
 
 class McpProtocolTest {
 
-    private class FakeSpriteTarget : SpriteCommandTarget {
+    /** Shared with [VoxelMcpTest], which only drives the voxel tool family. */
+    internal class FakeSpriteTarget : SpriteCommandTarget {
         override val revision: StateFlow<Long> = MutableStateFlow(1L)
         var width = 16
         var height = 16
@@ -304,7 +305,8 @@ class McpProtocolTest {
         expectedNewTools.forEach { toolName ->
             assertTrue("Missing tool $toolName", names.contains(toolName))
         }
-        assertEquals(56, names.size)
+        // 56 sprite tools + the 14 Phase 4 voxel_* tools.
+        assertEquals(70, names.size)
     }
 
     @Test

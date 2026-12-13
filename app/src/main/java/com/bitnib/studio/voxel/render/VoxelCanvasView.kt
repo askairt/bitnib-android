@@ -350,15 +350,22 @@ class VoxelCanvasView(
     /**
      * Renders a snapshot through the export pipeline. [onPixels] is delivered on
      * the main thread with top-down ARGB ints at the requested size.
+     *
+     * [yawDeg]/[pitchDeg] temporarily orient the camera (MCP render tool); pass
+     * null to keep the live view.
      */
     fun renderSnapshotArgbAsync(
         width: Int,
         height: Int,
         transparent: Boolean,
+        yawDeg: Float? = null,
+        pitchDeg: Float? = null,
         onPixels: (pixels: IntArray?, width: Int, height: Int) -> Unit
     ) {
         queueEvent {
-            val pixels = runCatching { renderer.renderSnapshotArgb(width, height, transparent) }
+            val pixels = runCatching {
+                renderer.renderSnapshotArgb(width, height, transparent, yawDeg, pitchDeg)
+            }
                 .onFailure { VoxelGl.logError("snapshot-failed", "Snapshot render failed: ${it.message}") }
                 .getOrNull()
             mainHandler.post { onPixels(pixels, width, height) }
