@@ -74,9 +74,28 @@ enum class CameraPreset(val label: String) {
 
 /**
  * Smart Cursor keeps one finger gliding the 3D reticle across the viewport; Orbit
- * hands the same drag to the camera and applies tools on tap instead.
+ * hands the same drag to the camera and applies tools on tap instead; Pan makes
+ * one-finger drags translate the camera so panning never needs a chord.
+ *
+ * [hint] is the one-line gesture legend the HUD and the shader sheet show, so
+ * the two never drift apart.
  */
-enum class VoxelCursorMode { SMART_CURSOR, ORBIT }
+enum class VoxelCursorMode(val label: String, val hint: String) {
+    SMART_CURSOR("Smart", "1F glide \u00B7 2F orbit \u00B7 3F pan"),
+    ORBIT("Orbit", "1F orbit \u00B7 2F pan + pinch"),
+    PAN("Pan", "1F pan \u00B7 2F orbit + pinch");
+
+    /** Direct modes place on a one-finger tap instead of gliding a reticle. */
+    val isDirect: Boolean get() = this != SMART_CURSOR
+
+    /** Smart -> Orbit -> Pan -> Smart, for the quick cycle chip. */
+    fun next(): VoxelCursorMode = entries[(ordinal + 1) % entries.size]
+
+    companion object {
+        fun fromName(name: String?): VoxelCursorMode =
+            entries.firstOrNull { it.name == name } ?: SMART_CURSOR
+    }
+}
 
 /** Constrains reticle motion to a world axis anchored where the lock was engaged. */
 enum class AxisLock { NONE, X, Y, Z }

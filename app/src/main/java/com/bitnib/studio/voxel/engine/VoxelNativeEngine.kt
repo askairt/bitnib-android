@@ -23,7 +23,8 @@ object VoxelNativeEngine {
     const val PALETTE_SIZE = 256
     const val PALETTE_SLOTS = 255
     const val LUT_WIDTH = 256
-    const val LUT_HEIGHT = 2
+    /** Row 0 colour, row 1 PBR params, row 2 material type. */
+    const val LUT_HEIGHT = 3
     const val LUT_BYTES = LUT_WIDTH * LUT_HEIGHT * 4
     const val VERTEX_FLOATS = 4
     const val CHUNK_SUMMARY_STRIDE = 7

@@ -1,6 +1,8 @@
 package com.bitnib.studio.voxel.render
 
+import com.bitnib.studio.voxel.VoxelCursorMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -124,5 +126,95 @@ class VoxelGesturesTest {
         val bottomRight = VoxelGestures.directTapNdc(720f, 1600f, 720, 1600)
         assertEquals(1f, bottomRight[0], 1e-5f)
         assertEquals(-1f, bottomRight[1], 1e-5f)
+    }
+
+    // ---- Phase 3 navigation table ------------------------------------------
+
+    @Test
+    fun orbitModeIsOneFingerOrbitTwoFingerPan() {
+        assertEquals(VoxelDragNav.ORBIT, VoxelGestures.dragNav(VoxelCursorMode.ORBIT, 1))
+        assertEquals(VoxelDragNav.PAN, VoxelGestures.dragNav(VoxelCursorMode.ORBIT, 2))
+        assertEquals(VoxelDragNav.PAN, VoxelGestures.dragNav(VoxelCursorMode.ORBIT, 3))
+    }
+
+    @Test
+    fun smartCursorKeepsGlideAndGainsThreeFingerPan() {
+        assertEquals(VoxelDragNav.GLIDE_RETICLE, VoxelGestures.dragNav(VoxelCursorMode.SMART_CURSOR, 1))
+        assertEquals(VoxelDragNav.ORBIT, VoxelGestures.dragNav(VoxelCursorMode.SMART_CURSOR, 2))
+        assertEquals(VoxelDragNav.PAN, VoxelGestures.dragNav(VoxelCursorMode.SMART_CURSOR, 3))
+        assertEquals(VoxelDragNav.PAN, VoxelGestures.dragNav(VoxelCursorMode.SMART_CURSOR, 4))
+    }
+
+    @Test
+    fun panModePansWithOneFingerAndOrbitsWithTwo() {
+        assertEquals(VoxelDragNav.PAN, VoxelGestures.dragNav(VoxelCursorMode.PAN, 1))
+        assertEquals(VoxelDragNav.ORBIT, VoxelGestures.dragNav(VoxelCursorMode.PAN, 2))
+        assertEquals(VoxelDragNav.PAN, VoxelGestures.dragNav(VoxelCursorMode.PAN, 3))
+    }
+
+    @Test
+    fun everyModeHasAOneFingerNavigationGesture() {
+        for (mode in VoxelCursorMode.entries) {
+            val nav = VoxelGestures.dragNav(mode, 1)
+            assertTrue("$mode has no one-finger drag", nav == VoxelDragNav.ORBIT ||
+                nav == VoxelDragNav.PAN || nav == VoxelDragNav.GLIDE_RETICLE)
+        }
+    }
+
+    @Test
+    fun pinchZoomRidesAlongWithAnyTwoFingerDrag() {
+        for (mode in VoxelCursorMode.entries) {
+            assertTrue("$mode must zoom on a pinch", VoxelGestures.pinchZoomApplies(mode, 2))
+            assertFalse(VoxelGestures.pinchZoomApplies(mode, 1))
+            assertFalse(VoxelGestures.pinchZoomApplies(mode, 3))
+        }
+    }
+
+    @Test
+    fun twoFingerDragBothPansOrOrbitsAndZooms() {
+        // The two-finger branch consumes the centroid delta and the span ratio
+        // independently, which is what makes a combined pan+zoom possible.
+        for (mode in VoxelCursorMode.entries) {
+            val nav = VoxelGestures.dragNav(mode, 2)
+            assertTrue(nav == VoxelDragNav.PAN || nav == VoxelDragNav.ORBIT)
+            assertTrue(VoxelGestures.pinchZoomApplies(mode, 2))
+        }
+    }
+
+    @Test
+    fun onlyDirectModesTapAtTheExactFinger() {
+        assertFalse(VoxelGestures.tapAppliesDirectly(VoxelCursorMode.SMART_CURSOR))
+        assertTrue(VoxelGestures.tapAppliesDirectly(VoxelCursorMode.ORBIT))
+        assertTrue(VoxelGestures.tapAppliesDirectly(VoxelCursorMode.PAN))
+        assertTrue(VoxelCursorMode.ORBIT.isDirect)
+        assertTrue(VoxelCursorMode.PAN.isDirect)
+        assertFalse(VoxelCursorMode.SMART_CURSOR.isDirect)
+    }
+
+    @Test
+    fun cursorModesCycleSmartOrbitPan() {
+        assertEquals(3, VoxelCursorMode.entries.size)
+        assertEquals(VoxelCursorMode.ORBIT, VoxelCursorMode.SMART_CURSOR.next())
+        assertEquals(VoxelCursorMode.PAN, VoxelCursorMode.ORBIT.next())
+        assertEquals(VoxelCursorMode.SMART_CURSOR, VoxelCursorMode.PAN.next())
+        assertEquals("Smart", VoxelCursorMode.SMART_CURSOR.label)
+        assertEquals("Orbit", VoxelCursorMode.ORBIT.label)
+        assertEquals("Pan", VoxelCursorMode.PAN.label)
+        assertTrue(VoxelCursorMode.PAN.hint.contains("1F pan"))
+    }
+
+    @Test
+    fun twoFingerOrbitSharesTheOneFingerPitchDirection() {
+        // Both the Smart Cursor two-finger orbit and the Pan mode two-finger
+        // orbit consume orbitDeltaDegrees, so the pitch fix cannot regress in
+        // one path while holding in the other.
+        for (mode in listOf(VoxelCursorMode.SMART_CURSOR, VoxelCursorMode.PAN)) {
+            assertEquals(VoxelDragNav.ORBIT, VoxelGestures.dragNav(mode, 2))
+            val camera = VoxelCamera()
+            camera.pitchDeg = 25f
+            val degrees = VoxelGestures.orbitDeltaDegrees(0f, 240f, 2400)
+            camera.orbit(degrees[0], degrees[1])
+            assertTrue("$mode two-finger orbit must look from above", camera.orbitDirection().y > 0f)
+        }
     }
 }

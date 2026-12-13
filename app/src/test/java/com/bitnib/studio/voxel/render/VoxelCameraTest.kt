@@ -149,6 +149,156 @@ class VoxelCameraTest {
         assertEquals(0f, camera.forward().y, 1e-3f)
     }
 
+    /** Projects a world point to NDC through the camera's own view-projection. */
+    private fun project(camera: VoxelCamera, point: Vec3, aspect: Float): FloatArray {
+        val clip = transform(camera.viewProjection(aspect), point)
+        val w = if (abs(clip[3]) < 1e-6f) 1e-6f else clip[3]
+        return floatArrayOf(clip[0] / w, clip[1] / w)
+    }
+
+    private fun abs(value: Float): Float = if (value < 0f) -value else value
+
+    @Test
+    fun draggingRightMovesTheModelRightOnScreen() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.FRONT, info)
+        val handle = camera.target
+        val before = project(camera, handle, 1f)
+
+        camera.pan(120f, 0f, 1000)
+
+        val after = project(camera, handle, 1f)
+        assertTrue("model must follow the finger right, ndc ${after[0]} vs ${before[0]}", after[0] > before[0] + 0.05f)
+        assertEquals(before[1], after[1], 1e-3f)
+    }
+
+    @Test
+    fun draggingDownMovesTheModelDownOnScreen() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.FRONT, info)
+        val handle = camera.target
+        val before = project(camera, handle, 1f)
+
+        camera.pan(0f, 120f, 1000)
+
+        val after = project(camera, handle, 1f)
+        assertTrue("model must follow the finger down, ndc ${after[1]} vs ${before[1]}", after[1] < before[1] - 0.05f)
+        assertEquals(before[0], after[0], 1e-3f)
+    }
+
+    @Test
+    fun panUsesTheCameraBasisOnARotatedView() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.ISO, info)
+        val right = camera.right()
+        val up = camera.up()
+        val forward = camera.forward()
+        val before = camera.target
+
+        camera.pan(80f, 0f, 1000)
+        val horizontal = camera.target - before
+        assertTrue("right drag must travel along -right", horizontal.dot(right) < 0f)
+        assertEquals("pan must stay in the view plane", 0f, horizontal.dot(forward), 1e-3f)
+
+        camera.pan(0f, 80f, 1000)
+        val vertical = camera.target - before - horizontal
+        assertTrue("down drag must travel along +up", vertical.dot(up) > 0f)
+        assertEquals(0f, vertical.dot(forward), 1e-3f)
+    }
+
+    @Test
+    fun panScaleMatchesTheTargetPlane() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.FRONT, info)
+        val before = camera.target
+        // One screen-height drag should slide the world by the visible height at
+        // the target plane, which is 2 * distance * tan(fov/2).
+        camera.pan(0f, 1000f, 1000)
+        assertEquals(2f * camera.orthoHalfHeight, (camera.target - before).length(), 1e-2f)
+    }
+
+    // ---- Orthographic projection -------------------------------------------
+
+    @Test
+    fun orthographicProjectionKeepsTheTargetCentredAndFramed() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.ISO, info)
+        camera.orthographic = true
+
+        val centred = project(camera, camera.target, 1.5f)
+        assertEquals(0f, centred[0], 1e-3f)
+        assertEquals(0f, centred[1], 1e-3f)
+
+        // A point exactly one ortho half-height above the target lands on the top
+        // edge, which is the same framing the perspective projection gives at the
+        // target depth, so toggling projection never re-frames the model.
+        val top = camera.target + camera.up() * camera.orthoHalfHeight
+        assertEquals(1f, project(camera, top, 1.5f)[1], 1e-3f)
+        camera.orthographic = false
+        assertEquals(1f, project(camera, top, 1.5f)[1], 1e-2f)
+    }
+
+    @Test
+    fun orthographicMatrixHasNoPerspectiveDivide() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.ISO, info)
+        camera.orthographic = true
+        val matrix = camera.projectionMatrix(1.5f)
+        // Column-major: row 3 of the third column must stay 0 and w stays 1.
+        assertEquals(0f, matrix[11], 1e-6f)
+        val clip = transform(matrix, camera.target)
+        assertEquals(1f, clip[3], 1e-6f)
+    }
+
+    @Test
+    fun orthographicRaysAreParallelAndSlideAcrossTheViewPlane() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.FRONT, info)
+        camera.orthographic = true
+        val aspect = 2f
+        val forward = camera.forward()
+
+        val centre = camera.screenToRay(0f, 0f, aspect)
+        val corner = camera.screenToRay(1f, 1f, aspect)
+        assertEquals(forward.x, centre.direction.x, 1e-4f)
+        assertEquals(forward.y, centre.direction.y, 1e-4f)
+        assertEquals(forward.z, centre.direction.z, 1e-4f)
+        assertEquals(forward.x, corner.direction.x, 1e-4f)
+        assertEquals(forward.z, corner.direction.z, 1e-4f)
+
+        // The origin must sit on the pixel: right * halfWidth + up * halfHeight.
+        val halfHeight = camera.orthoHalfHeight
+        val expected = camera.eye() + camera.right() * (halfHeight * aspect) + camera.up() * halfHeight
+        assertEquals(expected.x, corner.origin.x, 1e-3f)
+        assertEquals(expected.y, corner.origin.y, 1e-3f)
+        assertEquals(expected.z, corner.origin.z, 1e-3f)
+    }
+
+    @Test
+    fun orthographicTapsStillLandOnTheRightVoxel() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.FRONT, info)
+        camera.orthographic = true
+        // A tap right of centre must produce a ray that passes right of the target.
+        val ray = camera.screenToRay(0.5f, 0f, 1f)
+        val toOrigin = ray.origin - camera.target
+        val perpendicular = toOrigin - camera.forward() * toOrigin.dot(camera.forward())
+        assertEquals(0.5f * camera.orthoHalfHeight, perpendicular.dot(camera.right()), 1e-3f)
+        assertEquals(0f, perpendicular.dot(camera.up()), 1e-3f)
+        // ...from the same distance the perspective camera sits at.
+        assertEquals(-camera.distance, toOrigin.dot(camera.forward()), 1e-2f)
+    }
+
+    @Test
+    fun zoomingKeepsOrthographicFramingProportionalToTheDistance() {
+        val camera = VoxelCamera()
+        camera.applyPreset(CameraPreset.ISO, info)
+        camera.orthographic = true
+        val wide = camera.orthoHalfHeight
+        camera.zoomBy(2f)
+        assertEquals(wide / 2f, camera.orthoHalfHeight, 1e-3f)
+    }
+
     @Test
     fun zoomKeepsDistanceInsideItsLimits() {
         val camera = VoxelCamera()

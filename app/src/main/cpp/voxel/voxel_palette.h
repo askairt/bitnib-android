@@ -51,7 +51,10 @@ struct VoxelMaterial {
 class VoxelPalette {
 public:
     static constexpr int kLutWidth = 256;
-    static constexpr int kLutHeight = 2;
+    // Three rows: 0 = straight RGBA colour, 1 = (roughness, metallic, emission,
+    // opacity), 2 = material type in .r. The material type lets the Phase 3
+    // shader branch glass against water without a second texture binding.
+    static constexpr int kLutHeight = 3;
     static constexpr int kLutBytes = kLutWidth * kLutHeight * 4;
 
     VoxelPalette();
@@ -78,8 +81,7 @@ public:
     int activeSlot() const { return activeSlot_; }
     void setActiveSlot(int slot);
 
-    // Row 0 = straight RGBA colour, row 1 = (roughness, metallic, emission, opacity).
-    // Uploaded once as a 256x2 GL_RGBA8 LUT; materials are then a vertex attribute.
+    // Uploaded once as a 256x3 GL_RGBA8 LUT; materials are then a vertex attribute.
     void buildLut(std::vector<uint8_t>& out) const;
 
 private:

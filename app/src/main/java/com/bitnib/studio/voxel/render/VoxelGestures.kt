@@ -1,7 +1,12 @@
 package com.bitnib.studio.voxel.render
 
+import com.bitnib.studio.voxel.VoxelCursorMode
+
 /** Outcome of a multi-finger release in the viewport. */
 enum class VoxelTapAction { NONE, UNDO, REDO }
+
+/** What a drag does, given the active cursor mode and how many fingers are down. */
+enum class VoxelDragNav { ORBIT, PAN, GLIDE_RETICLE, NONE }
 
 /**
  * Touch arithmetic for the hybrid Smart Cursor. Kept out of the GL view so the
@@ -91,4 +96,37 @@ object VoxelGestures {
         if (previousSpanPx <= 1f || spanPx <= 1f) return 1f
         return (spanPx / previousSpanPx).coerceIn(0.2f, 5f)
     }
+
+    /**
+     * The Phase 3 navigation table. Pan is a first-class gesture in every mode:
+     *
+     * | mode         | 1 finger   | 2 fingers       | 3 fingers |
+     * |--------------|------------|-----------------|-----------|
+     * | Smart Cursor | glide      | orbit + zoom    | pan       |
+     * | Orbit        | orbit      | pan + zoom      | pan       |
+     * | Pan          | pan        | orbit + zoom    | pan       |
+     *
+     * Two-finger drags always pan or orbit *and* pinch-zoom at the same time,
+     * because the centroid delta and the span ratio are independent inputs.
+     */
+    fun dragNav(mode: VoxelCursorMode, pointerCount: Int): VoxelDragNav = when (mode) {
+        VoxelCursorMode.SMART_CURSOR -> when {
+            pointerCount <= 1 -> VoxelDragNav.GLIDE_RETICLE
+            pointerCount == 2 -> VoxelDragNav.ORBIT
+            else -> VoxelDragNav.PAN
+        }
+
+        VoxelCursorMode.ORBIT -> if (pointerCount <= 1) VoxelDragNav.ORBIT else VoxelDragNav.PAN
+
+        VoxelCursorMode.PAN -> if (pointerCount == 2) VoxelDragNav.ORBIT else VoxelDragNav.PAN
+    }
+
+    /** Pinch zoom rides along with any two-finger drag, in every mode. */
+    fun pinchZoomApplies(mode: VoxelCursorMode, pointerCount: Int): Boolean = pointerCount == 2
+
+    /**
+     * True when a one-finger tap must place at the exact finger position with
+     * zero offset (Direct modes). Smart Cursor keeps its floating reticle.
+     */
+    fun tapAppliesDirectly(mode: VoxelCursorMode): Boolean = mode != VoxelCursorMode.SMART_CURSOR
 }

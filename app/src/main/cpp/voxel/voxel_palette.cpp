@@ -224,6 +224,12 @@ void VoxelPalette::buildLut(std::vector<uint8_t>& out) const {
         out[params + 1] = toByte(m.metallic);
         out[params + 2] = toByte(m.emission);
         out[params + 3] = toByte(m.opacity);
+
+        const size_t type = static_cast<size_t>(2 * kLutWidth * 4) + base;
+        out[type + 0] = static_cast<uint8_t>(m.type);
+        out[type + 1] = 0;
+        out[type + 2] = 0;
+        out[type + 3] = 255;
     }
 }
 

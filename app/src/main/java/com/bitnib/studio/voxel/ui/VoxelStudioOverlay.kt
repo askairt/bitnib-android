@@ -85,6 +85,14 @@ fun VoxelStudioOverlay(
         VoxelMaterialSheet(vm) { vm.closeMaterialSheet() }
     }
 
+    if (vm.showShaderSheet) {
+        VoxelShaderModSheet(vm) { vm.closeShaderSheet() }
+    }
+
+    if (vm.showRenderSheet) {
+        VoxelRenderSheet(vm, canvasView) { vm.closeRenderSheet() }
+    }
+
     if (vm.showExtrude2DDialog) {
         Extrude2DTo3DDialog(
             vm = vm,
@@ -152,6 +160,7 @@ private fun BoxScope.TopHudBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 8.dp, end = 8.dp, bottom = 4.dp)
+                .horizontalScroll(rememberScrollState())
         ) {
             // The active swatch is the material editor's front door.
             Row(
@@ -178,6 +187,19 @@ private fun BoxScope.TopHudBar(
                     color = StudioColors.TextMuted
                 )
             }
+            // Shader and Render sit first so both stay on screen at 720 px even
+            // when the row has to scroll at the largest UI scale.
+            HudButton(
+                label = "Shader",
+                active = vm.showShaderSheet,
+                onClick = { vm.openShaderSheet() },
+                sublabel = vm.shaderMod.preset.chipLabel
+            )
+            HudButton(
+                label = "Render",
+                active = vm.showRenderSheet,
+                onClick = { vm.openRenderSheet() }
+            )
             HudButton(
                 label = "New 32\u00B3",
                 active = false,
@@ -327,7 +349,7 @@ private fun BoxScope.ThumbActionGrid(
             ToolButton(vm, VoxelToolKind.FLOOD_FILL, cellHeight, Modifier.weight(1f))
             ToolButton(vm, VoxelToolKind.EYEDROPPER, cellHeight, Modifier.weight(1f))
             HudButton(
-                label = if (vm.cursorMode == VoxelCursorMode.SMART_CURSOR) "Smart" else "Orbit",
+                label = vm.cursorMode.label,
                 active = vm.cursorMode == VoxelCursorMode.SMART_CURSOR,
                 onClick = { vm.toggleCursorMode() },
                 modifier = Modifier
@@ -723,7 +745,7 @@ private fun QuickPill(label: String, active: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Clears the two-row top bar so the gizmo never draws over the volume chips. */
-private val TOP_RIGHT_TOP_INSET = 92.dp
+/** Clears the two-row top bar (now a chip taller for Shader/Render) so the gizmo never draws over the volume chips. */
+private val TOP_RIGHT_TOP_INSET = 104.dp
 
 private const val STATUS_VISIBLE_MS = 2200L

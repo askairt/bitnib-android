@@ -39,9 +39,23 @@ class VoxelCamera {
             field = value.coerceIn(20f, 90f)
         }
 
+    /**
+     * Switches the projection between perspective and orthographic. The ortho
+     * half-height is derived from [distance] and [fovYDeg], so toggling
+     * projection keeps the framing at the target plane identical and objects do
+     * not jump.
+     */
+    var orthographic: Boolean = false
+
     private val pitchRadians: Float get() = Math.toRadians(pitchDeg.toDouble()).toFloat()
     private val yawRadians: Float get() = Math.toRadians(yawDeg.toDouble()).toFloat()
     private val tanHalfFov: Float get() = tan(Math.toRadians(fovYDeg.toDouble() / 2.0).toFloat())
+
+    /** World-space half-height of the orthographic view, matched to the perspective framing. */
+    val orthoHalfHeight: Float get() = distance * tanHalfFov
+
+    /** `tan(fovY / 2)`, the factor the procedural sky uses to rebuild view rays. */
+    val tanHalfFovRadians: Float get() = tanHalfFov
 
     /** Unit vector from the target towards the eye. */
     fun orbitDirection(): Vec3 {
@@ -161,6 +175,11 @@ class VoxelCamera {
     /** Far plane covers the 512-unit maximum orbit distance plus the volume diagonal. */
     fun projectionMatrix(aspect: Float, near: Float = 0.5f, far: Float = 1024f): FloatArray {
         val safeAspect = if (aspect.isFinite() && aspect > 1e-3f) aspect else 1f
+        if (orthographic) {
+            val halfHeight = orthoHalfHeight
+            val halfWidth = halfHeight * safeAspect
+            return ShaderModMath.orthographic(-halfWidth, halfWidth, -halfHeight, halfHeight, near, far)
+        }
         val f = 1f / tanHalfFov
         return floatArrayOf(
             f / safeAspect, 0f, 0f, 0f,
@@ -178,6 +197,14 @@ class VoxelCamera {
      */
     fun screenToRay(ndcX: Float, ndcY: Float, aspect: Float): VoxelRay {
         val safeAspect = if (aspect.isFinite() && aspect > 1e-3f) aspect else 1f
+        if (orthographic) {
+            // Parallel rays: the origin slides across the view plane, the
+            // direction never changes, so a tap still lands on its own pixel.
+            val halfHeight = orthoHalfHeight
+            val halfWidth = halfHeight * safeAspect
+            val origin = eye() + right() * (ndcX * halfWidth) + up() * (ndcY * halfHeight)
+            return VoxelRay(origin, forward())
+        }
         val direction = (forward() +
             right() * (ndcX * safeAspect * tanHalfFov) +
             up() * (ndcY * tanHalfFov)).normalized()

@@ -28,6 +28,10 @@ import com.bitnib.studio.voxel.VoxelToolKind
 import com.bitnib.studio.voxel.engine.VoxelNativeEngine
 import com.bitnib.studio.voxel.render.VoxelCamera
 import com.bitnib.studio.voxel.render.VoxelGestures
+import com.bitnib.studio.voxel.render.ShadowQuality
+import com.bitnib.studio.voxel.render.ShaderModConfig
+import com.bitnib.studio.voxel.render.ShaderModMath
+import com.bitnib.studio.voxel.render.ShaderPreset
 
 /** What the 2D→3D bridge should build from the active sprite. */
 data class SpriteImportRequest(
@@ -77,13 +81,20 @@ class VoxelViewModel(
         private set
     var canRedo by mutableStateOf(false)
         private set
-    var aoEnabled by mutableStateOf(true)
+    /**
+     * Phase 3 ShaderMod state. The GL thread reads it every frame, and every
+     * setter writes through [requestRender] so a toggle is visible immediately.
+     */
+    var shaderMod by mutableStateOf(ShaderModConfig())
         private set
-    /** Placeholder for the Phase 3 shadow map; the toggle is already wired. */
-    var shadowsEnabled by mutableStateOf(false)
-        private set
-    var unlitFast by mutableStateOf(false)
-        private set
+
+    /** Per-vertex voxel AO, mirrored from [shaderMod] for the HUD quick pill. */
+    val aoEnabled: Boolean get() = shaderMod.aoEnabled
+
+    /** Flat-albedo path, mirrored from [shaderMod] for the HUD quick pill. */
+    val unlitFast: Boolean get() = shaderMod.unlit
+
+    val shadowsEnabled: Boolean get() = shaderMod.shadowsEnabled
     var cameraPreset by mutableStateOf<CameraPreset?>(CameraPreset.ISO)
         private set
     var statusMessage by mutableStateOf<String?>(null)
@@ -105,6 +116,10 @@ class VoxelViewModel(
     var showMaterialSheet by mutableStateOf(false)
         private set
     var showExtrude2DDialog by mutableStateOf(false)
+        private set
+    var showShaderSheet by mutableStateOf(false)
+        private set
+    var showRenderSheet by mutableStateOf(false)
         private set
 
     /** Live camera angles for the interactive camera cube. */
@@ -144,6 +159,7 @@ class VoxelViewModel(
         refreshFromEngine()
         activeSlot = VoxelNativeEngine.activeSlot().coerceAtLeast(1)
         camera.applyPreset(CameraPreset.ISO, info)
+        camera.orthographic = shaderMod.orthographic
         syncCameraState()
     }
 
@@ -178,15 +194,20 @@ class VoxelViewModel(
     fun selectCursorMode(mode: VoxelCursorMode) {
         if (cursorMode == mode) return
         cursorMode = mode
+        statusMessage = when (mode) {
+            VoxelCursorMode.SMART_CURSOR -> "Smart Cursor \u00B7 1F glide, 2F orbit, 3F pan"
+            VoxelCursorMode.ORBIT -> "Orbit \u00B7 1F orbit, 2F pan + pinch zoom"
+            VoxelCursorMode.PAN -> "Pan \u00B7 1F pan, 2F orbit + pinch zoom"
+        }
         requestRender()
     }
 
     fun toggleCursorMode() {
-        selectCursorMode(
-            if (cursorMode == VoxelCursorMode.SMART_CURSOR) VoxelCursorMode.ORBIT
-            else VoxelCursorMode.SMART_CURSOR
-        )
+        selectCursorMode(cursorMode.next())
     }
+
+    /** Smart -> Orbit -> Pan quick cycle used by the thumb-grid nav chip. */
+    fun cycleCursorMode() = toggleCursorMode()
 
     fun toggleAxisLock(axis: AxisLock) {
         axisLock = if (axisLock == axis) AxisLock.NONE else axis
@@ -645,7 +666,15 @@ class VoxelViewModel(
 
     fun orbitCamera(deltaXPx: Float, deltaYPx: Float, viewportHeightPx: Int) {
         val degrees = VoxelGestures.orbitDeltaDegrees(deltaXPx, deltaYPx, viewportHeightPx)
-        camera.orbit(degrees[0], degrees[1])
+        orbitCameraByDegrees(degrees[0], degrees[1])
+    }
+
+    /**
+     * Orbit with degrees the gesture layer already scaled, so a two-finger
+     * orbit and a one-finger orbit share exactly one sensitivity convention.
+     */
+    fun orbitCameraByDegrees(deltaYawDeg: Float, deltaPitchDeg: Float) {
+        camera.orbit(deltaYawDeg, deltaPitchDeg)
         cameraPreset = null
         syncCameraState()
         requestRender()
@@ -673,19 +702,72 @@ class VoxelViewModel(
 
     // ---- View toggles ------------------------------------------------------
 
-    fun toggleAo() {
-        aoEnabled = !aoEnabled
+    /** Single write path for the render config, so the camera never desyncs. */
+    private fun applyShaderMod(next: ShaderModConfig) {
+        shaderMod = next
+        camera.orthographic = next.orthographic
         requestRender()
     }
 
-    fun toggleUnlitFast() {
-        unlitFast = !unlitFast
-        requestRender()
+    fun setShaderPreset(preset: ShaderPreset) {
+        applyShaderMod(shaderMod.withPreset(preset))
+        statusMessage = "${preset.label}: ${preset.mood}"
     }
 
-    fun toggleShadows() {
-        shadowsEnabled = !shadowsEnabled
-        requestRender()
+    fun setShadowQuality(quality: ShadowQuality) = applyShaderMod(shaderMod.withShadowQuality(quality))
+
+    fun toggleShadows() = setShadowQuality(shaderMod.shadows.next())
+
+    fun toggleAo() = applyShaderMod(shaderMod.withAo(!shaderMod.aoEnabled))
+
+    fun toggleBloom() = applyShaderMod(shaderMod.withBloom(!shaderMod.bloom))
+
+    fun toggleWaterGlassFx() = applyShaderMod(shaderMod.withWaterGlassFx(!shaderMod.waterGlassFx))
+
+    fun toggleSkyAndFog() = applyShaderMod(shaderMod.withSkyAndFog(!shaderMod.skyAndFog))
+
+    fun toggleGrid() = applyShaderMod(shaderMod.withGrid(!shaderMod.gridEnabled))
+
+    fun toggleProjection() = setOrthographic(!shaderMod.orthographic)
+
+    fun setOrthographic(enabled: Boolean) = applyShaderMod(shaderMod.withOrthographic(enabled))
+
+    fun setSunElevation(degrees: Float) = applyShaderMod(shaderMod.withSunElevation(degrees))
+
+    fun setSunAzimuth(degrees: Float) = applyShaderMod(shaderMod.withSunAzimuth(degrees))
+
+    fun setExposure(ev: Float) = applyShaderMod(shaderMod.withExposure(ev))
+
+    /** Flat-albedo fast path, also reachable through the `Fast` preset. */
+    fun toggleUnlitFast() = applyShaderMod(shaderMod.withUnlit(!shaderMod.unlit))
+
+    /** Sky/fog colours for the sheet's sun readout. */
+    fun sunDirection(): FloatArray {
+        val light = shaderMod.lightDirection()
+        return floatArrayOf(light.x, light.y, light.z)
+    }
+
+    fun isNightLighting(): Boolean = ShaderModMath.isNight(shaderMod.sunElevationDeg)
+
+    fun openShaderSheet() {
+        showShaderSheet = true
+    }
+
+    fun closeShaderSheet() {
+        showShaderSheet = false
+    }
+
+    fun openRenderSheet() {
+        showRenderSheet = true
+    }
+
+    fun closeRenderSheet() {
+        showRenderSheet = false
+    }
+
+    /** Export results and other out-of-band notices land in the HUD status pill. */
+    fun setStatus(message: String) {
+        statusMessage = message
     }
 
     fun clearStatus() {
