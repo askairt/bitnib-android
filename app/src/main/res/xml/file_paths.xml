@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Only the dedicated update download directory is exposed for APK installs -->
+    <cache-path name="updates_cache" path="updates/" />
+    <external-files-path name="updates_external" path="Download/updates/" />
+</paths>

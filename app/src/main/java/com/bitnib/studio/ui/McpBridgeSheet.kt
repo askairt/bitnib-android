@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Terminal
@@ -54,6 +55,7 @@ fun McpBridgeSheet(
     vm: StudioViewModel,
     onRequestStartBridge: (port: Int, token: String) -> Unit,
     onStopBridge: () -> Unit,
+    onOpenAiChat: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -72,6 +74,33 @@ fun McpBridgeSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
+            // Shortcut: built-in AI chat drives the same 56 MCP tools in-process, no Termux needed.
+            OutlinedButton(
+                onClick = { onOpenAiChat() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = StudioColors.AccentPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Open In-App AI Chat",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = StudioColors.TextPrimary
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "No Termux needed",
+                    fontSize = 10.sp,
+                    color = StudioColors.TextMuted
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -236,7 +265,8 @@ fun McpBridgeSheet(
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            // Gesture-bar clearance so the primary controls are never blocked.
+            Spacer(Modifier.height(72.dp))
         }
     }
 }

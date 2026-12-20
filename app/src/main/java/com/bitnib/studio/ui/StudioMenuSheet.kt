@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,12 +32,14 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -76,6 +79,11 @@ fun StudioMenuSheet(
     onPickReferenceImage: () -> Unit,
     onOpenThemes: () -> Unit,
     onOpenManual: () -> Unit,
+    currentVersion: String = "",
+    updateAvailable: Boolean = false,
+    autoCheckUpdates: Boolean = true,
+    onCheckForUpdates: () -> Unit = {},
+    onToggleAutoCheck: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     fun runAndClose(action: () -> Unit) {
@@ -157,7 +165,31 @@ fun StudioMenuSheet(
                 ) { runAndClose(onOpenManual) }
             }
 
-            Spacer(Modifier.height(10.dp))
+            SectionLabel("UPDATES")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                MenuTile(
+                    label = if (currentVersion.isBlank()) "Check for Updates" else "Check for Updates (v$currentVersion)",
+                    icon = Icons.Default.SystemUpdate,
+                    accent = if (updateAvailable) StudioColors.AccentPrimary else StudioColors.AccentMcp,
+                    badge = updateAvailable,
+                    modifier = Modifier.weight(1f)
+                ) { runAndClose(onCheckForUpdates) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Switch(checked = autoCheckUpdates, onCheckedChange = onToggleAutoCheck)
+                    Text(
+                        "Auto-check",
+                        fontSize = 9.sp,
+                        color = StudioColors.TextMuted
+                    )
+                }
+            }
+
+            // Gesture-bar clearance so the last row is never blocked.
+            Spacer(Modifier.height(72.dp))
         }
     }
 }
@@ -209,6 +241,7 @@ private fun MenuTile(
     icon: ImageVector,
     modifier: Modifier = Modifier,
     accent: Color = StudioColors.TextPrimary,
+    badge: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -228,8 +261,18 @@ private fun MenuTile(
             fontWeight = FontWeight.Medium,
             color = StudioColors.TextPrimary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
         )
+        if (badge) {
+            Spacer(Modifier.width(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(StudioColors.AccentPrimary)
+            )
+        }
     }
 }
 

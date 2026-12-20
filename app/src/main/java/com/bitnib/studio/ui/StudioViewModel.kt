@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.bitnib.studio.BuildConfig
 import com.bitnib.studio.canvas.CanvasConfig
 import com.bitnib.studio.canvas.CanvasTool
 import com.bitnib.studio.engine.NativeEngine
@@ -26,6 +27,10 @@ import com.bitnib.studio.storage.SavedBrush
 import com.bitnib.studio.storage.SavedPalette
 import com.bitnib.studio.storage.SlicedTile
 import com.bitnib.studio.storage.StorageExporter
+import com.bitnib.studio.update.AppUpdateManager
+import com.bitnib.studio.update.UpdateCheckState
+import com.bitnib.studio.update.UpdateInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -110,9 +115,28 @@ class StudioViewModel {
     var pendingImportSheet by mutableStateOf<ImportedImageBuffer?>(null)
         private set
 
+    var updateState by mutableStateOf<UpdateCheckState>(UpdateCheckState.Idle)
+        private set
+
+    var autoCheckUpdates by mutableStateOf(true)
+        private set
+
+    var updatePermissionNeeded by mutableStateOf(false)
+        private set
+
+    val currentVersionName: String get() = BuildConfig.VERSION_NAME
+
+    val hasUpdateAvailable: Boolean
+        get() = updateState is UpdateCheckState.Available ||
+            updateState is UpdateCheckState.Downloading ||
+            updateState is UpdateCheckState.ReadyToInstall
+
     private var appContext: Context? = null
     private var playJob: Job? = null
     private var autosaveJob: Job? = null
+    private var updateManager: AppUpdateManager? = null
+    private var updateJob: Job? = null
+    private var pendingUpdateInfo: UpdateInfo? = null
 
     init {
         scope.launch {
@@ -147,6 +171,127 @@ class StudioViewModel {
                 AutosaveManager.saveAutosave(appCtx, NativeEngine)
             }
         }
+    }
+
+    fun attachUpdates(context: Context) {
+        if (updateManager != null) return
+        val mgr = AppUpdateManager(context.applicationContext, BuildConfig.VERSION_NAME)
+        updateManager = mgr
+        autoCheckUpdates = mgr.autoCheckEnabled()
+        mgr.cleanupDownloadedApks()
+    }
+
+    /** Silent startup check: only surfaces the dialog when a newer, non-skipped build exists. */
+    fun autoCheckForUpdates() {
+        val mgr = updateManager ?: return
+        if (updateJob?.isActive == true) return
+        if (!mgr.shouldAutoCheck()) return
+        updateJob = scope.launch {
+            val result = runCatching { mgr.checkForUpdates(manual = false) }
+                .getOrElse { e ->
+                    if (e is CancellationException) throw e
+                    UpdateCheckState.Idle
+                }
+            updateState = when (result) {
+                is UpdateCheckState.Available -> {
+                    pendingUpdateInfo = result.info
+                    result
+                }
+                else -> UpdateCheckState.Idle
+            }
+        }
+    }
+
+    fun checkForUpdatesNow() {
+        val mgr = updateManager ?: return
+        if (updateJob?.isActive == true) return
+        updateState = UpdateCheckState.Checking
+        showStatus("Checking for updates…")
+        updateJob = scope.launch {
+            val result = runCatching { mgr.checkForUpdates(manual = true) }
+                .getOrElse { e ->
+                    if (e is CancellationException) throw e
+                    UpdateCheckState.Error(e.message ?: "Update check failed")
+                }
+            if (result is UpdateCheckState.Available) pendingUpdateInfo = result.info
+            updateState = result
+            if (result is UpdateCheckState.UpToDate) {
+                showStatus("Bitnib $currentVersionName is up to date")
+            }
+        }
+    }
+
+    fun startUpdateDownload() {
+        val mgr = updateManager ?: return
+        val info = pendingUpdateInfo ?: (updateState as? UpdateCheckState.Available)?.info ?: return
+        if (updateJob?.isActive == true) return
+        pendingUpdateInfo = info
+        updatePermissionNeeded = false
+        updateState = UpdateCheckState.Downloading(0f, 0L, info.apkSizeBytes)
+        updateJob = scope.launch {
+            try {
+                val file = mgr.downloadApk(info) { progress, downloaded, total ->
+                    scope.launch(Dispatchers.Main) {
+                        if (updateState is UpdateCheckState.Downloading) {
+                            updateState = UpdateCheckState.Downloading(progress, downloaded, total)
+                        }
+                    }
+                }
+                updateState = UpdateCheckState.ReadyToInstall(file, info)
+            } catch (e: CancellationException) {
+                updateState = UpdateCheckState.Available(info)
+                throw e
+            } catch (e: Exception) {
+                updateState = UpdateCheckState.Error(e.message ?: "Download failed")
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        val info = pendingUpdateInfo
+        updateJob?.cancel()
+        updateJob = null
+        updateState = if (info != null) UpdateCheckState.Available(info) else UpdateCheckState.Idle
+    }
+
+    fun retryUpdate() {
+        if (pendingUpdateInfo != null) startUpdateDownload() else checkForUpdatesNow()
+    }
+
+    fun installUpdate() {
+        val mgr = updateManager ?: return
+        val ready = updateState as? UpdateCheckState.ReadyToInstall ?: return
+        if (!mgr.canInstallPackages()) {
+            updatePermissionNeeded = true
+            mgr.openInstallPermissionSettings()
+            showStatus("Allow Bitnib to install unknown apps, then tap Install APK")
+            return
+        }
+        updatePermissionNeeded = false
+        val launched = mgr.installApk(ready.file)
+        if (!launched) {
+            updateState = UpdateCheckState.Error("No package installer is available on this device.")
+        }
+    }
+
+    fun skipUpdateVersion() {
+        val info = pendingUpdateInfo
+        if (info != null) updateManager?.skipVersion(info.tagName)
+        updateState = UpdateCheckState.Idle
+    }
+
+    fun dismissUpdate() {
+        if (updateState is UpdateCheckState.Downloading) {
+            cancelUpdateDownload()
+            updateState = UpdateCheckState.Idle
+            return
+        }
+        updateState = UpdateCheckState.Idle
+    }
+
+    fun updateAutoCheck(enabled: Boolean) {
+        autoCheckUpdates = enabled
+        updateManager?.setAutoCheckEnabled(enabled)
     }
 
     fun refreshSpriteState() {

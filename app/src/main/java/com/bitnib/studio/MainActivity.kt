@@ -269,6 +269,7 @@ class MainActivity : ComponentActivity() {
         enableImmersiveMode()
         vm = StudioViewModel()
         vm.attachAutosave(this)
+        vm.attachUpdates(this)
 
         setContent {
             var showSplash by remember { mutableStateOf(true) }

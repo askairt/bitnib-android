@@ -90,6 +90,7 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +100,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.bitnib.studio.ai.AiChatViewModel
 import com.bitnib.studio.canvas.CanvasTool
 import com.bitnib.studio.canvas.PixelCanvasView
 
@@ -126,6 +128,9 @@ fun StudioScreen(
     var nudgeMovesSelection by remember { mutableStateOf(false) }
     var showTimelineSheet by remember { mutableStateOf(false) }
     var showMcpSheet by remember { mutableStateOf(false) }
+    var showAiChatSheet by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current
+    val aiChatVm = remember { AiChatViewModel() }
     var showColorPickerSheet by remember { mutableStateOf(false) }
     var showProjectsSheet by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
@@ -147,6 +152,15 @@ fun StudioScreen(
 
     LaunchedEffect(StudioColors.current) {
         vm.syncThemeBg(StudioColors.current.bg.toArgb())
+    }
+
+    LaunchedEffect(Unit) {
+        aiChatVm.initialize(appContext)
+    }
+
+    // Silent startup update check (respects autoCheckEnabled + 12h cooldown + skipped version).
+    LaunchedEffect(Unit) {
+        vm.autoCheckForUpdates()
     }
 
     LaunchedEffect(vm.referenceBitmap) {
@@ -194,6 +208,7 @@ fun StudioScreen(
                 onToggleDockedPanel = { showDockedPanel = !showDockedPanel },
                 onFitCanvas = { canvasViewRef?.fitCanvas() },
                 onOpenMcp = { showMcpSheet = true },
+                onOpenAiChat = { showAiChatSheet = true },
                 onOpenMenu = { showMoreMenu = true }
             )
 
@@ -500,9 +515,34 @@ fun StudioScreen(
             vm = vm,
             onRequestStartBridge = onStartMcp,
             onStopBridge = onStopMcp,
+            onOpenAiChat = {
+                showMcpSheet = false
+                showAiChatSheet = true
+            },
             onDismiss = { showMcpSheet = false }
         )
     }
+
+    if (showAiChatSheet) {
+        AiChatSheet(
+            chatVm = aiChatVm,
+            onDismiss = { showAiChatSheet = false }
+        )
+    }
+
+    AppUpdateDialog(
+        state = vm.updateState,
+        currentVersion = vm.currentVersionName,
+        autoCheckEnabled = vm.autoCheckUpdates,
+        installPermissionNeeded = vm.updatePermissionNeeded,
+        onUpdateNow = { vm.startUpdateDownload() },
+        onInstall = { vm.installUpdate() },
+        onLater = { vm.dismissUpdate() },
+        onSkipVersion = { vm.skipUpdateVersion() },
+        onRetry = { vm.retryUpdate() },
+        onToggleAutoCheck = { vm.updateAutoCheck(it) },
+        onDismiss = { vm.dismissUpdate() }
+    )
 
     if (showColorPickerSheet) {
         ColorPickerSheet(
@@ -661,6 +701,11 @@ fun StudioScreen(
             onPickReferenceImage = onPickReferenceImage,
             onOpenThemes = { showThemeSheet = true },
             onOpenManual = { showManualSheet = true },
+            currentVersion = vm.currentVersionName,
+            updateAvailable = vm.hasUpdateAvailable,
+            autoCheckUpdates = vm.autoCheckUpdates,
+            onCheckForUpdates = { vm.checkForUpdatesNow() },
+            onToggleAutoCheck = { vm.updateAutoCheck(it) },
             onDismiss = { showMoreMenu = false }
         )
     }
@@ -695,6 +740,7 @@ private fun TopStudioBar(
     onToggleDockedPanel: () -> Unit,
     onFitCanvas: () -> Unit,
     onOpenMcp: () -> Unit,
+    onOpenAiChat: () -> Unit,
     onOpenMenu: () -> Unit
 ) {
     Row(
@@ -767,6 +813,16 @@ private fun TopStudioBar(
                 contentDescription = "Toggle Virtual Cursor",
                 tint = if (vm.canvasConfig.virtualCursor) StudioColors.AccentPrimary else StudioColors.TextMuted,
                 modifier = Modifier.size(19.dp)
+            )
+        }
+
+        // In-App AI Chat sparkle button
+        IconButton(onClick = onOpenAiChat, modifier = Modifier.size(34.dp)) {
+            Icon(
+                Icons.Default.AutoAwesome,
+                contentDescription = "AI Chat",
+                tint = StudioColors.AccentPrimary,
+                modifier = Modifier.size(18.dp)
             )
         }
 
