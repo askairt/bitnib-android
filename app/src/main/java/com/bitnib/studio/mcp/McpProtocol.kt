@@ -938,8 +938,8 @@ class McpProtocol(
         try {
             for (i in 0 until total) {
                 val item = calls.optJSONObject(i) ?: JSONObject()
-                val subName = item.optString("name", "")
-                val subArgs = item.optJSONObject("arguments") ?: JSONObject()
+                val subName = item.optString("name", "").ifBlank { item.optString("tool", "") }
+                val subArgs = extractBatchSubArgs(item)
                 val res = if (subName == "batch_calls") {
                     textContent("Nested batch_calls is not allowed", isError = true)
                 } else if (subName.isBlank()) {
@@ -977,6 +977,28 @@ class McpProtocol(
             .put("results", results)
             .toString()
         return textContent(summary, isError = anyError && stopOnError)
+    }
+
+    private fun extractBatchSubArgs(item: JSONObject): JSONObject {
+        // Preferred: nested JSON object under "arguments" (or aliases "args" / "params")
+        for (key in listOf("arguments", "args", "params")) {
+            item.optJSONObject(key)?.let { return it }
+            val rawStr = item.optString(key, "").trim()
+            if (rawStr.startsWith("{")) {
+                runCatching { JSONObject(rawStr) }.getOrNull()?.let { return it }
+            }
+        }
+        // Fallback: some models flatten sub-tool arguments directly onto the call item object
+        val reserved = setOf("name", "tool", "arguments", "args", "params")
+        val flattened = JSONObject()
+        val keys = item.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            if (k !in reserved) {
+                flattened.put(k, item.opt(k))
+            }
+        }
+        return flattened
     }
 
     private fun handleResourcesList(): JSONObject {
@@ -1730,7 +1752,24 @@ class McpProtocol(
                     "batch_calls",
                     "Executes a list of MCP tool calls sequentially inside a single Undo transaction for fast multi-frame creation.",
                     JSONObject()
-                        .put("calls", prop("array", "Array of objects {name, arguments} (max 64)"))
+                        .put(
+                            "calls",
+                            JSONObject()
+                                .put("type", "array")
+                                .put("description", "Array of objects {name, arguments} (max 64)")
+                                .put(
+                                    "items",
+                                    JSONObject()
+                                        .put("type", "object")
+                                        .put(
+                                            "properties",
+                                            JSONObject()
+                                                .put("name", prop("string", "MCP tool name to call"))
+                                                .put("arguments", prop("object", "Arguments object for that tool"))
+                                        )
+                                        .put("required", JSONArray().put("name").put("arguments"))
+                                )
+                        )
                         .put("stopOnError", prop("boolean", "Abort batch on first tool error (default true)")),
                     listOf("calls")
                 )

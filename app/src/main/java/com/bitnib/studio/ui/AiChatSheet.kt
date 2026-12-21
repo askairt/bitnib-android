@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,12 +56,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bitnib.studio.ai.AiChatViewModel
 import com.bitnib.studio.ai.AiVerbosity
 import com.bitnib.studio.ai.ChatMessage
 import com.bitnib.studio.ai.ChatRole
+import com.bitnib.studio.ai.ThinkingTextFormatter
 import com.bitnib.studio.ai.ToolCallRecord
 import com.bitnib.studio.ai.ToolCallStatus
 
@@ -90,9 +94,17 @@ fun AiChatSheet(
     val messages = chatVm.messages
     val usage = chatVm.sessionUsage
 
-    LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length, messages.lastOrNull()?.toolCalls?.size) {
-        if (messages.isNotEmpty()) {
-            runCatching { listState.animateScrollToItem(messages.size - 1) }
+    // Follow the newest message, but only at coarse text buckets: keying on the exact length
+    // restarted the scroll animation on every streamed delta and caused visible jank.
+    val lastMsg = messages.lastOrNull()
+    val textBucket = (lastMsg?.text?.length ?: 0) / 240
+    LaunchedEffect(messages.size, textBucket, lastMsg?.toolCalls?.size, lastMsg?.isPending) {
+        if (messages.isEmpty()) return@LaunchedEffect
+        val info = listState.layoutInfo
+        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: info.totalItemsCount
+        val nearBottom = info.totalItemsCount == 0 || lastVisible >= messages.size - 2
+        if (nearBottom) {
+            runCatching { listState.scrollToItem(messages.size - 1) }
         }
     }
 
@@ -422,7 +434,7 @@ private fun ChatBubble(
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             if (showThinking && msg.reasoning.isNotBlank()) {
-                ThinkingSection(msg.reasoning)
+                ThinkingSection(msg.reasoning, streaming = msg.isPending)
             }
             if (msg.text.isNotBlank()) {
                 Text(
@@ -455,7 +467,7 @@ private fun ChatBubble(
 }
 
 @Composable
-private fun ThinkingSection(reasoning: String) {
+private fun ThinkingSection(reasoning: String, streaming: Boolean) {
     var expanded by remember { mutableStateOf(false) }
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -464,12 +476,16 @@ private fun ThinkingSection(reasoning: String) {
             .clip(RoundedCornerShape(8.dp))
             .background(StudioColors.Bg.copy(alpha = 0.55f))
             .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
-            .clickable { expanded = !expanded }
             .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+        ) {
             Text(
-                "Thinking (${reasoning.length} chars)",
+                if (streaming) "Thinking… (${reasoning.length} chars)" else "Thinking (${reasoning.length} chars)",
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = StudioColors.TextMuted,
@@ -483,12 +499,69 @@ private fun ThinkingSection(reasoning: String) {
             )
         }
         if (expanded) {
+            if (streaming) {
+                // Live view: only the newest window is laid out, pinned to the bottom.
+                val chunks = remember(reasoning) {
+                    ThinkingTextFormatter.chunk(
+                        ThinkingTextFormatter.windowForStreaming(reasoning),
+                        ThinkingTextFormatter.CHUNK_CHARS
+                    )
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp)
+                        .verticalScroll(rememberScrollState(), reverseScrolling = true)
+                ) {
+                    chunks.forEach { chunk ->
+                        Text(
+                            chunk,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            color = StudioColors.TextMuted
+                        )
+                    }
+                }
+                Text(
+                    "Streaming · showing latest ${ThinkingTextFormatter.STREAM_WINDOW_CHARS} chars",
+                    fontSize = 9.sp,
+                    color = StudioColors.TextMuted.copy(alpha = 0.8f)
+                )
+            } else {
+                // Finished: virtualize the chunked text so 10k+ chars stay smooth.
+                val chunks = remember(reasoning) {
+                    ThinkingTextFormatter.chunk(reasoning, ThinkingTextFormatter.CHUNK_CHARS)
+                }
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                ) {
+                    items(chunks) { chunk ->
+                        Text(
+                            chunk,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            color = StudioColors.TextMuted
+                        )
+                    }
+                }
+            }
+        } else if (streaming) {
+            // Collapsed live tail: bounded to a few lines so the bubble never grows while streaming.
+            val preview = remember(reasoning) { ThinkingTextFormatter.tail(reasoning) }
             Text(
-                reasoning,
+                preview,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.5.sp,
                 lineHeight = 14.sp,
-                color = StudioColors.TextMuted
+                color = StudioColors.TextMuted,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

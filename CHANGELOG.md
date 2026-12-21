@@ -2,6 +2,22 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.10.1] - 2026-12-21 (Gemini Model Fetch, Streaming Thinking Optimization & `batch_calls` Fix)
+
+### Fixed
+- **MCP `batch_calls` Schema & Flattened Argument Handling (`McpProtocol.kt`)**:
+  - Added explicit `items` JSON schema (`type: object`, `properties: { name, arguments }`, `required: ["name", "arguments"]`) on `batch_calls.calls` so OpenAI-compatible / DeepSeek / Gemini models emit properly nested tool calls.
+  - Updated `executeBatchCalls` (`extractBatchSubArgs`) to accept nested `arguments` (object or JSON string), `args` / `params` aliases, and flattened sibling parameters directly on each `calls[i]` object instead of silently dropping them to `{}`.
+  - Added unit test `batchCallsExposesItemsSchemaAndAcceptsFlattenedOrAliasedArgs` in `McpProtocolTest.kt`.
+- **Gemini Base URL & Model Listing (`AiEndpoints.kt`, `AiSettings.kt`, `OpenAiCompatClient.kt`)**:
+  - Routed Gemini model listing to native `GET /v1beta/models?pageSize=1000` with `x-goog-api-key` (while keeping `Authorization: Bearer` on `/v1beta/openai/chat/completions`).
+  - Added URL/model normalization (`stripPastedSuffix`, `splitInlineKey`, `models/` prefix stripping) and `generateContent` filtering across both OpenAI `data[]` and Gemini `models[]` response formats, with 19 unit tests in `AiEndpointsTest.kt`.
+
+### Improved
+- **Long "Show Thinking" Streaming Performance (`ThinkingTextFormatter.kt`, `AiChatViewModel.kt`, `AiChatSheet.kt`)**:
+  - Replaced per-delta Compose list copies with an off-thread `StreamBuffer` flushed on a fixed 80 ms cadence, collapsed live tail preview (`700` chars), bounded expanded streaming window (`4,000` chars), virtualized `LazyColumn` chunked finished view (`1,200`-char chunks), and near-bottom smart auto-scroll.
+  - Added 9 unit tests in `ThinkingTextFormatterTest.kt`.
+
 ## [0.9.1] - 2026-12-10 (Bold Cursor & Selection Outlines, Real Pixel Shape Previews & Trailer)
 
 ### Improved

@@ -90,15 +90,19 @@ data class AiSettings(
     val verbosity: AiVerbosity = AiVerbosity.BALANCED,
     val pixelArtGuide: Boolean = true
 ) {
-    fun sanitized(): AiSettings = copy(
-        presetId = presetId.ifBlank { AiProviderPresets.Custom.id },
-        baseUrl = baseUrl.trim().trimEnd('/'),
-        model = model.trim(),
-        apiKey = apiKey.trim(),
-        systemPromptAddon = systemPromptAddon.trim(),
-        maxToolSteps = maxToolSteps.coerceIn(MIN_TOOL_STEPS, MAX_TOOL_STEPS),
-        temperature = temperature.coerceIn(MIN_TEMPERATURE, MAX_TEMPERATURE)
-    )
+    fun sanitized(): AiSettings {
+        val (baseWithoutInlineKey, inlineKey) = AiEndpoints.splitInlineKey(baseUrl)
+        val effectiveKey = apiKey.trim().ifBlank { inlineKey }
+        return copy(
+            presetId = presetId.ifBlank { AiProviderPresets.Custom.id },
+            baseUrl = AiEndpoints.normalizeBaseUrl(baseWithoutInlineKey),
+            model = AiEndpoints.normalizeModelId(model),
+            apiKey = effectiveKey,
+            systemPromptAddon = systemPromptAddon.trim(),
+            maxToolSteps = maxToolSteps.coerceIn(MIN_TOOL_STEPS, MAX_TOOL_STEPS),
+            temperature = temperature.coerceIn(MIN_TEMPERATURE, MAX_TEMPERATURE)
+        )
+    }
 
     fun isLocalEndpoint(): Boolean {
         val host = runCatching { java.net.URI(baseUrl.trim()).host }.getOrNull()?.lowercase() ?: return false

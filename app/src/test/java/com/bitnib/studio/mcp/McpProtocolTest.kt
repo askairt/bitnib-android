@@ -616,4 +616,37 @@ class McpProtocolTest {
         )
         assertTrue(badPrompt.has("error"))
     }
+
+    @Test
+    fun batchCallsExposesItemsSchemaAndAcceptsFlattenedOrAliasedArgs() {
+        val target = FakeSpriteTarget()
+        val proto = createProtocol(target)
+
+        // Schema check: calls.items defines {name, arguments}
+        val tools = JSONObject(proto.handleJsonRpc("""{"jsonrpc":"2.0","id":51,"method":"tools/list"}""")!!)
+            .getJSONObject("result").getJSONArray("tools")
+        val batchTool = (0 until tools.length())
+            .map { tools.getJSONObject(it) }
+            .first { it.getString("name") == "batch_calls" }
+        val callsItems = batchTool.getJSONObject("inputSchema")
+            .getJSONObject("properties")
+            .getJSONObject("calls")
+            .getJSONObject("items")
+        assertEquals("object", callsItems.getString("type"))
+        assertTrue(callsItems.getJSONObject("properties").has("name"))
+        assertTrue(callsItems.getJSONObject("properties").has("arguments"))
+
+        // Flattened sibling args (draw_grid without nested "arguments"), "args" alias, and stringified JSON "arguments"
+        val res = JSONObject(
+            proto.handleJsonRpc(
+                """{"jsonrpc":"2.0","id":52,"method":"tools/call","params":{"name":"batch_calls","arguments":{"calls":[{"name":"draw_grid","originX":0,"originY":0,"palette":{"o":"#FF0000"},"rows":["oo"]},{"name":"draw_text","args":{"x":1,"y":1,"text":"HI"}},{"name":"adjust_hsb","arguments":"{\"hueShiftDeg\":10}"}]}}}"""
+            )!!
+        ).getJSONObject("result")
+        assertFalse(res.getBoolean("isError"))
+        val payload = JSONObject(res.getJSONArray("content").getJSONObject(0).getString("text"))
+        assertTrue(payload.getBoolean("ok"))
+        assertEquals(3, payload.getInt("executed"))
+        assertEquals("HI", target.lastText)
+        assertEquals(10f, target.lastHueShift, 0.001f)
+    }
 }
