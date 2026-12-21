@@ -55,15 +55,15 @@ https://github.com/user-attachments/assets/f55a73ab-05fa-43fd-8323-071d930dc681
 - **Exports (`app/src/main/java/com/bitnib/studio/storage/`)**
   - `.aseprite`, crisp **`1× / 2× / 4× / 8×` scaled PNG**, **WebP**, **Animated GIF89a** (`GifEncoder`), **Sprite Sheet PNG + Aseprite JSON**, and **Deduplicated Tileset PNG + Tiled `.tmj` Map**.
 
-## On-Device Termux MCP Bridge (`56 Tools`, `4 Resources`, `4 Prompts`)
+## On-Device Termux MCP Bridge (`57 Tools`, `4 Resources`, `4 Prompts`)
 
 Bitnib runs a **Streamable HTTP MCP (`2025-03-26`)** server bound strictly to `127.0.0.1` (default port `38421`, optional Bearer token) inside an Android `dataSync` Foreground Service—so **Termux does not need root, ADB, or custom bridge binaries**.
 
 - **Automatic Tool Discovery**: `initialize` returns the live `serverInfo.version` (`BuildConfig.VERSION_NAME`) and MCP `instructions` directing clients to call `tools/list`; `GET /health` reports `version`, `toolCount`, `toolsHash`, `resourceCount`, and `promptCount`, and `GET /tools` returns the full live tool schema catalog for quick Termux checks.
 
-### Available MCP Tools (`56`), Resources (`4`), & Prompts (`4`)
+### Available MCP Tools (`57`), Resources (`4`), & Prompts (`4`)
 - **Inspection & Canvas:** `get_sprite_info`, `get_cel_grid` (ASCII grid + color legend), `new_sprite`, `resize_canvas` (9-point `anchorX`/`anchorY`), `crop_to_selection`, `trim_canvas`, `upscale_2x_epx`, `convert_color_mode`, `render_preview` (base64 PNG)
-- **Fast Grid / Image / Text Drawing:** `draw_grid` (1-call ASCII rows + palette map), `draw_image` (base64 PNG blit), `draw_text` (`5×7` bitmap pixel font), **`batch_calls`** (execute up to 64 calls inside 1 atomic Undo transaction)
+- **Fast Grid / Image / Text Drawing:** `draw_grid` (1-call ASCII rows + palette map), **`render_procedural_animation`** (declarative shapes/layers/animation spec rendered in 1 Undo step), `draw_image` (base64 PNG blit), `draw_text` (`5×7` bitmap pixel font), **`batch_calls`** (execute up to 64 calls inside 1 atomic Undo transaction)
 - **Drawing, Shading & Selection:** `draw_pixels`, `draw_line`, `draw_rect`, `flood_fill`, `dither_gradient` (`Bayer 2×2` / `4×4` / `Smooth`), `adjust_hsb`, `apply_outline`, `replace_color`, `set_selection`, `magic_wand_select`, `lasso_select`, `flip_selection`
 - **Layers, Groups & Cels:** `add_layer`, `add_group_layer`, `set_layer_parent`, `set_layer_collapsed`, `delete_layer`, `rename_layer`, `set_layer_locked`, `move_layer`, `duplicate_layer`, `merge_layer_down`, `set_layer_visibility`, `set_layer_blend_mode`, `set_active_cel`, `link_cel`, `unlink_cel`, `copy_cel`, `clear_cel`
 - **Palette & Animation:** `set_palette`, `update_palette_entry`, `extract_palette_from_sprite`, `add_frame`, `move_frame`, `delete_frame`, `set_frame_duration`, `add_tag`

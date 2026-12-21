@@ -129,14 +129,20 @@ class McpToolAgentTest {
     private fun toolCall(id: String, name: String, args: String) =
         OpenAiToolCall(id = id, name = name, argumentsJson = args)
 
-    private fun settings(maxSteps: Int = 12, vision: Boolean = true, compact: Boolean = true) = AiSettings(
+    private fun settings(
+        maxSteps: Int = 12,
+        vision: Boolean = true,
+        compact: Boolean = true,
+        proMode: Boolean = false
+    ) = AiSettings(
         presetId = "openai",
         baseUrl = "https://api.openai.com/v1",
         model = "mock-model",
         apiKey = "test-key",
         maxToolSteps = maxSteps,
         visionEnabled = vision,
-        compactToolSet = compact
+        compactToolSet = compact,
+        proMode = proMode
     )
 
     @Test
@@ -342,5 +348,136 @@ class McpToolAgentTest {
         assertTrue(summary.contains("rgba"))
         assertTrue(summary.contains("Layer 1"))
         assertTrue(summary.contains("#FF6B4AFF"))
+    }
+
+    private class FlakyClient(
+        private val failures: List<Exception>
+    ) : OpenAiChatClient {
+        var attempts = 0
+
+        override suspend fun chatCompletion(request: ChatRequest): ChatResponse =
+            error("chatCompletion is not used by the agent")
+
+        override suspend fun chatCompletionStream(
+            request: ChatRequest,
+            onDelta: (textDelta: String, reasoningDelta: String) -> Unit
+        ): ChatResponse {
+            val index = attempts++
+            if (index < failures.size) {
+                onDelta("partial", "")
+                throw failures[index]
+            }
+            onDelta("Recovered", "")
+            return ChatResponse("Recovered", emptyList(), "stop", TokenUsage(1, 1, 2))
+        }
+    }
+
+    @Test
+    fun proModeLoadsFullToolsetRaiseStepFloorAndAddsWorkflowGuide() = runBlocking {
+        val target = FakeTarget()
+        val proto = protocol(target)
+        val alwaysCall = ChatResponse(
+            content = null,
+            toolCalls = listOf(toolCall("call_draw", "draw_grid", """{"palette":{"A":"#00FF00"},"rows":["A"]}""")),
+            finishReason = "tool_calls",
+            usage = TokenUsage(1, 1, 2)
+        )
+        val client = ScriptedClient(listOf(alwaysCall))
+        val agent = McpToolAgent(
+            client,
+            proto,
+            settings(maxSteps = 3, compact = true, proMode = true),
+            retryDelaysMs = listOf(1L, 1L)
+        )
+        val result = agent.run(history = emptyList(), userPrompt = "walk cycle")
+
+        // Pro Mode overrides compactToolSet and enforces a 16-step floor.
+        assertTrue(result.stoppedByStepLimit)
+        assertEquals(McpToolAgent.PRO_MODE_MIN_TOOL_STEPS, result.steps)
+        assertEquals(McpToolAgent.PRO_MODE_MIN_TOOL_STEPS, client.requests.size)
+        assertTrue(result.finalText.contains("max tool steps limit (16)"))
+
+        val first = client.requests.first()
+        assertTrue(first.tools.any { it.name == "export_gif" })
+        assertTrue(first.tools.any { it.name == "render_procedural_animation" })
+        val system = first.messages.first().content!!
+        assertTrue(system.contains("Pro Mode workflow"))
+        assertTrue(system.contains("render_procedural_animation"))
+        assertTrue(system.contains("export_sprite_sheet"))
+    }
+
+    @Test
+    fun proModeRetriesTransientNetworkErrorsAndEmitsStreamReset() = runBlocking {
+        val client = FlakyClient(
+            listOf(
+                OpenAiException("Network error contacting the AI provider: Software caused connection abort"),
+                OpenAiException("Network error contacting the AI provider: Connection reset")
+            )
+        )
+        val events = ArrayList<AgentEvent>()
+        val agent = McpToolAgent(
+            client,
+            protocol(FakeTarget()),
+            settings(proMode = true),
+            retryDelaysMs = listOf(1L, 1L)
+        )
+        val result = agent.run(history = emptyList(), userPrompt = "hi", onEvent = { events.add(it) })
+
+        assertEquals(3, client.attempts)
+        assertEquals("Recovered", result.finalText)
+        assertEquals(2, events.count { it is AgentEvent.StreamReset })
+    }
+
+    @Test
+    fun proModeDoesNotRetryNonTransientErrors() = runBlocking {
+        val client = FlakyClient(
+            listOf(OpenAiException("Authentication failed (HTTP 401). Check your API key in AI Settings."))
+        )
+        val agent = McpToolAgent(
+            client,
+            protocol(FakeTarget()),
+            settings(proMode = true),
+            retryDelaysMs = listOf(1L, 1L)
+        )
+        var thrown: Exception? = null
+        try {
+            agent.run(history = emptyList(), userPrompt = "hi")
+        } catch (e: Exception) {
+            thrown = e
+        }
+        assertNotNull(thrown)
+        assertTrue(thrown!!.message!!.contains("Authentication failed"))
+        assertEquals(1, client.attempts)
+    }
+
+    @Test
+    fun nonProModeDoesNotRetryTransientErrors() = runBlocking {
+        val client = FlakyClient(
+            listOf(OpenAiException("Network error contacting the AI provider: Connection reset"))
+        )
+        val agent = McpToolAgent(
+            client,
+            protocol(FakeTarget()),
+            settings(proMode = false),
+            retryDelaysMs = listOf(1L, 1L)
+        )
+        var failed = false
+        try {
+            agent.run(history = emptyList(), userPrompt = "hi")
+        } catch (e: OpenAiException) {
+            failed = true
+        }
+        assertTrue(failed)
+        assertEquals(1, client.attempts)
+    }
+
+    @Test
+    fun transientNetworkErrorMatcherRecognisesSocketDropsOnly() {
+        assertTrue(McpToolAgent.isTransientNetworkError(OpenAiException("Software caused connection abort")))
+        assertTrue(McpToolAgent.isTransientNetworkError(OpenAiException("EOF while reading response")))
+        assertTrue(McpToolAgent.isTransientNetworkError(OpenAiException("Read timed out")))
+        assertTrue(McpToolAgent.isTransientNetworkError(OpenAiException("Connection reset by peer")))
+        assertFalse(McpToolAgent.isTransientNetworkError(OpenAiException("Rate limited or out of credits (HTTP 429)")))
+        assertFalse(McpToolAgent.isTransientNetworkError(OpenAiException("Provider returned a non-JSON response")))
     }
 }

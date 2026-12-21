@@ -1,5 +1,6 @@
 package com.bitnib.studio.mcp
 
+import com.bitnib.studio.ai.ProceduralPixelEngine
 import com.bitnib.studio.engine.DrawOptions
 import com.bitnib.studio.engine.SpriteCommandTarget
 import com.bitnib.studio.storage.DecodedImage
@@ -858,6 +859,52 @@ class McpProtocol(
                         )
                 }
 
+                "render_procedural_animation" -> {
+                    val scene = ProceduralPixelEngine.renderScene(args)
+                    var blittedCels = 0
+                    // newSprite resets the native undo manager, so it runs before the transaction;
+                    // every edit below then folds into a single Undo step.
+                    engine.newSprite(scene.width, scene.height, 0)
+                    engine.beginTransaction()
+                    try {
+                        for (layer in scene.layers) {
+                            if (layer.index == 0) engine.renameLayer(0, layer.name)
+                            else engine.addLayer(layer.name)
+                        }
+                        for (f in 1 until scene.frameCount) engine.addFrame(scene.durationMs, false)
+                        for (f in 0 until scene.frameCount) engine.setFrameDuration(f, scene.durationMs)
+                        for (cel in scene.frames) {
+                            if (!hasOpaquePixels(cel.argbPixels)) continue
+                            engine.setActiveLayerFrame(cel.layerIndex, cel.frameIndex)
+                            engine.blitRgba(0, 0, scene.width, scene.height, cel.argbPixels)
+                            blittedCels++
+                        }
+                        for (layerIndex in scene.linkedStaticLayers) {
+                            for (f in 1 until scene.frameCount) engine.linkCel(0, f, layerIndex)
+                        }
+                        if (scene.paletteArgb.isNotEmpty()) engine.setPalette(scene.paletteArgb)
+                        engine.setActiveLayerFrame(0, 0)
+                    } finally {
+                        engine.endTransaction()
+                    }
+                    val summary = JSONObject()
+                        .put("ok", true)
+                        .put("width", scene.width)
+                        .put("height", scene.height)
+                        .put("frameCount", scene.frameCount)
+                        .put("durationMs", scene.durationMs)
+                        .put("layerCount", scene.layers.size)
+                        .put("linkedStaticLayers", JSONArray(scene.linkedStaticLayers))
+                        .put("layers", JSONArray(scene.layers.map { it.name }))
+                        .put("celsRendered", blittedCels)
+                    appendLog(
+                        name,
+                        "Rendered ${scene.width}x${scene.height}, ${scene.frameCount}f, ${scene.layers.size} layers",
+                        true
+                    )
+                    textContent(summary.toString())
+                }
+
                 "export_png" -> {
                     val info = engine.getSpriteInfo()
                     val frameIdx = args.optInt("frameIndex", info.activeFrame)
@@ -911,6 +958,13 @@ class McpProtocol(
             appendLog(name, "Error: ${e.message}", false)
             textContent("Tool '$name' failed: ${e.message}", isError = true)
         }
+    }
+
+    private fun hasOpaquePixels(pixels: IntArray): Boolean {
+        for (p in pixels) {
+            if (((p ushr 24) and 0xFF) != 0) return true
+        }
+        return false
     }
 
     private fun textContent(text: String, isError: Boolean = false): JSONObject =
@@ -1396,6 +1450,42 @@ class McpProtocol(
                         .put("symmetryV", prop("boolean", "Mirror vertically"))
                         .put("tiled", prop("boolean", "Wrap across canvas edges")),
                     listOf("palette", "rows")
+                )
+            )
+            put(
+                toolDef(
+                    "render_procedural_animation",
+                    "Renders a declarative pixel-art scene/animation into a brand-new sprite (1 Undo step): shapes (rect, rounded_rect, ellipse, line, polygon, pixel) with fills, ordered dither/gradient, 4-neighbor auto-outline, drop shadow, mirrorX, layers and per-frame animation (offsets, bounceAmp, squashAmp, scaleX/scaleY, blink via hideOnFrames/showOnFrames). Prefer this over hand-counted ASCII grids for multi-frame animations, characters built from clean ovals/capsules and layered scenes.",
+                    JSONObject()
+                        .put("width", prop("integer", "Canvas width in pixels (1..256)"))
+                        .put("height", prop("integer", "Canvas height in pixels (1..256)"))
+                        .put("frameCount", prop("integer", "Number of frames (1..64, default 1)"))
+                        .put("durationMs", prop("integer", "Per-frame duration in ms (17..10000, default 80)"))
+                        .put(
+                            "palette",
+                            JSONObject()
+                                .put("type", "object")
+                                .put("description", "Optional map of color keys to #RRGGBB/#RRGGBBAA (e.g. {\"body\":\"#2EC44D\"}) usable as color/color2/outline/shadowColor")
+                        )
+                        .put(
+                            "layers",
+                            JSONObject()
+                                .put("type", "array")
+                                .put("description", "Layers bottom-to-top. Each: {name, linkStatic?, shapes:[...]}. Shape: {type: rect|rounded_rect|ellipse|line|polygon|pixel, x, y, w, h, radius, x0, y0, x1, y1, points:[[x,y]...], px, py, thickness, color, color2, dither, gradientDir, filled, mirrorX, outline, shadowColor, animate}. animate: {offsetX, offsetY, bounceAmp, squashAmp, scaleX, scaleY, hideOnFrames:[...], showOnFrames:[...]}; offsets and scales accept a number, a per-frame array (shorter arrays cycle) or {\"wave\":\"sin\",\"amp\":3,\"cycles\":1,\"phase\":0}. color2 gives an ordered-dither gradient from color (top) to color2 (bottom). linkStatic renders frame 0 once and links it across all frames.")
+                                .put(
+                                    "items",
+                                    JSONObject()
+                                        .put("type", "object")
+                                        .put(
+                                            "properties",
+                                            JSONObject()
+                                                .put("name", prop("string", "Layer name"))
+                                                .put("linkStatic", prop("boolean", "Render frame 0 once and link it across frames 1..N-1"))
+                                                .put("shapes", JSONObject().put("type", "array").put("description", "Shapes drawn in order"))
+                                        )
+                                )
+                        ),
+                    listOf("width", "height", "layers")
                 )
             )
             put(

@@ -2,6 +2,28 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.11.0] - 2026-12-21 (Pro Mode v1 — Procedural Pixel & Animation Engine)
+
+### Added
+- **Procedural Pixel & Animation Engine (`ProceduralPixelEngine.kt`)**:
+  - Pure-Kotlin, zero-Android declarative scene/animation renderer that rasterizes a JSON spec into per-layer/per-frame ARGB cels (JVM unit-testable).
+  - Shapes: `rect`, `rounded_rect` (capsules with large `radius`), `ellipse`, `line` (with `thickness`), `polygon` (filled or outline), `pixel`.
+  - Styling: hex or palette-key colors, `color2` ordered Bayer 4×4 dither gradient (or hard two-band gradient when `dither=false`), single-color Bayer 2×2 stipple, 4-neighbor auto `outline`, drop `shadowColor`, `mirrorX`.
+  - Animation per shape: `offsetX` / `offsetY` (number, per-frame array or `{"wave":"sin","amp":3,"cycles":1}`), `bounceAmp`, `squashAmp` (bottom-anchored squash & stretch), `scaleX` / `scaleY`, `hideOnFrames` / `showOnFrames` (blinks).
+  - Layers are listed bottom-to-top; `linkStatic` layers render frame 0 once and report their index in `linkedStaticLayers` so the caller links frames 1..N-1.
+- **MCP Tool `render_procedural_animation` (now 57 tools)**:
+  - Renders a spec into a brand-new sprite: `newSprite`, layer renames/adds, frames + durations, per-cel `blitRgba`, static `linkCel`, and palette in a single Undo transaction, returning a JSON summary (`ok`, `width`, `height`, `frameCount`, `layerCount`, `linkedStaticLayers`, `layers`).
+  - Added to `McpOpenAiSchemaConverter.COMPACT_TOOL_NAMES` so in-app AI Chat and Termux MCP clients can call it by default.
+- **Pro Mode toggle (`AiSettings.proMode`, persisted as `pro_mode`)**:
+  - AI Settings → **Pro Mode** toggle ("Full toolset, procedural animation engine, auto-retry & vision critique.").
+  - Loads the full 57-tool catalog (overrides Compact tool set), enforces a 16-step minimum for `maxToolSteps`, and appends a concise Pro Mode workflow guide to the system prompt (plan palette/silhouette/layers → prefer `render_procedural_animation` → verify with `export_png` / `export_sprite_sheet` → one clean patch pass).
+  - **Transient network auto-retry**: while Pro Mode is on, dropped streams (`Software caused connection abort`, `EOF`, `timed out`, `Connection reset`, …) are retried up to 2× with 1 s / 2 s backoff; partial stream text is discarded through a new `AgentEvent.StreamReset` / `StreamBuffer.reset()` so retried output is never duplicated.
+  - Chat header shows a compact `PRO` pill badge next to the tool-set label.
+- **Tests**: `ProceduralPixelEngineTest` (18 tests: shapes, outline, shadow, mirror, dither, bounce/squash/scale, blink frames, static linking, validation), two `render_procedural_animation` JSON-RPC integration tests in `McpProtocolTest`, and Pro Mode / retry tests in `McpToolAgentTest`.
+
+### Changed
+- MCP tool catalog is now **57 tools**; AI Settings and chat copy reflect the new count.
+
 ## [0.10.2] - 2026-12-21 (Reasoning Effort Control & Keep-Screen-On During AI Runs)
 
 ### Added

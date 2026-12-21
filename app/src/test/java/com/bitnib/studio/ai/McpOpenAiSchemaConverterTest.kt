@@ -109,6 +109,7 @@ class McpOpenAiSchemaConverterTest {
         val compact = McpOpenAiSchemaConverter.convertTools(toolsJson, compact = true)
         val names = compact.map { it.name }
         assertTrue(names.contains("draw_grid"))
+        assertTrue(names.contains("render_procedural_animation"))
         assertTrue(names.contains("export_png"))
         assertTrue(names.contains("batch_calls"))
         assertTrue(names.contains("get_sprite_info"))
@@ -124,10 +125,10 @@ class McpOpenAiSchemaConverterTest {
     }
 
     @Test
-    fun fullConversionIncludesAll56ToolsWithOpenAiShape() {
+    fun fullConversionIncludesAll57ToolsWithOpenAiShape() {
         val toolsJson = protocol().getToolsJson()
         val full = McpOpenAiSchemaConverter.convertTools(toolsJson, compact = false)
-        assertEquals(56, full.size)
+        assertEquals(57, full.size)
         val grid = full.first { it.name == "draw_grid" }
         assertTrue(grid.description.contains("grid"))
         val params = JSONObject(grid.parametersJson)

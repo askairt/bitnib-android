@@ -74,7 +74,7 @@ fun McpBridgeSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            // Shortcut: built-in AI chat drives the same 56 MCP tools in-process, no Termux needed.
+            // Shortcut: built-in AI chat drives the same 57 MCP tools in-process, no Termux needed.
             OutlinedButton(
                 onClick = { onOpenAiChat() },
                 modifier = Modifier.fillMaxWidth()

@@ -30,6 +30,7 @@ object AiSettingsStore {
     private const val KEY_SHOW_THINKING = "show_thinking"
     private const val KEY_VERBOSITY = "verbosity"
     private const val KEY_PIXEL_ART_GUIDE = "pixel_art_guide"
+    private const val KEY_PRO_MODE = "pro_mode"
     private const val KEY_REASONING_EFFORT = "reasoning_effort"
 
     private const val KEYSTORE = "AndroidKeyStore"
@@ -54,6 +55,7 @@ object AiSettingsStore {
             showThinking = prefs.getBoolean(KEY_SHOW_THINKING, defaults.showThinking),
             verbosity = AiVerbosity.fromId(prefs.getString(KEY_VERBOSITY, defaults.verbosity.id)),
             pixelArtGuide = prefs.getBoolean(KEY_PIXEL_ART_GUIDE, defaults.pixelArtGuide),
+            proMode = prefs.getBoolean(KEY_PRO_MODE, defaults.proMode),
             reasoningEffort = AiReasoningEffort.fromId(prefs.getString(KEY_REASONING_EFFORT, defaults.reasoningEffort.id))
         ).sanitized()
     }
@@ -72,6 +74,7 @@ object AiSettingsStore {
             .putBoolean(KEY_SHOW_THINKING, clean.showThinking)
             .putString(KEY_VERBOSITY, clean.verbosity.id)
             .putBoolean(KEY_PIXEL_ART_GUIDE, clean.pixelArtGuide)
+            .putBoolean(KEY_PRO_MODE, clean.proMode)
             .putString(KEY_REASONING_EFFORT, clean.reasoningEffort.id)
             .apply()
         writeApiKey(context, clean.apiKey)

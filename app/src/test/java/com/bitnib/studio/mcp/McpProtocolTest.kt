@@ -27,9 +27,36 @@ class McpProtocolTest {
         var drawCalls = 0
         var undoCalls = 0
 
+        data class BlitRecord(
+            val layer: Int,
+            val frame: Int,
+            val width: Int,
+            val height: Int,
+            val pixels: IntArray
+        )
+
+        val layerNames = mutableListOf("Layer 1")
+        val addedFrames = mutableListOf(100)
+        val frameDurations = mutableMapOf<Int, Int>()
+        val blits = mutableListOf<BlitRecord>()
+        val linkedCels = mutableListOf<Triple<Int, Int, Int>>()
+        var activeLayerIdx = 0
+        var activeFrameIdx = 0
+        var paletteSet: IntArray? = null
+
         override fun newSprite(width: Int, height: Int, colorMode: Int) {
             this.width = width
             this.height = height
+            layerNames.clear()
+            layerNames.add("Layer 1")
+            addedFrames.clear()
+            addedFrames.add(100)
+            frameDurations.clear()
+            blits.clear()
+            linkedCels.clear()
+            activeLayerIdx = 0
+            activeFrameIdx = 0
+            paletteSet = null
         }
 
         override fun getSpriteInfoJson(): String =
@@ -82,19 +109,37 @@ class McpProtocolTest {
         override fun floodFill(x: Int, y: Int, argbColor: Int, contiguous: Boolean, tiled: Boolean) {}
         override fun applyOutline(argbColor: Int, eightWay: Boolean) {}
         override fun rotSpriteCel(angleDegrees: Float) {}
-        override fun addLayer(name: String): Int = 1
+        override fun addLayer(name: String): Int {
+            layerNames.add(name.ifBlank { "Layer ${layerNames.size + 1}" })
+            activeLayerIdx = layerNames.size - 1
+            return activeLayerIdx
+        }
         override fun removeLayer(layerIndex: Int): Boolean = true
         override fun setLayerVisibility(layerIndex: Int, visible: Boolean) {}
         override fun setLayerOpacity(layerIndex: Int, opacity: Int) {}
         override fun setLayerBlendMode(layerIndex: Int, blendMode: Int) {}
-        override fun addFrame(durationMs: Int, copyActive: Boolean): Int = 1
+        override fun addFrame(durationMs: Int, copyActive: Boolean): Int {
+            addedFrames.add(durationMs)
+            activeFrameIdx = addedFrames.size - 1
+            return activeFrameIdx
+        }
         override fun deleteFrame(frameIndex: Int): Boolean = true
-        override fun setFrameDuration(frameIndex: Int, durationMs: Int) {}
-        override fun setActiveLayerFrame(layerIndex: Int, frameIndex: Int) {}
-        override fun setPalette(argbColors: IntArray) {}
+        override fun setFrameDuration(frameIndex: Int, durationMs: Int) {
+            frameDurations[frameIndex] = durationMs
+        }
+        override fun setActiveLayerFrame(layerIndex: Int, frameIndex: Int) {
+            activeLayerIdx = layerIndex
+            activeFrameIdx = frameIndex
+        }
+        override fun setPalette(argbColors: IntArray) {
+            paletteSet = argbColors
+        }
         override fun addTag(name: String, fromFrame: Int, toFrame: Int, direction: Int): Int = 0
         override fun deleteTag(tagIndex: Int): Boolean = true
-        override fun linkCel(srcFrame: Int, dstFrame: Int, layerIndex: Int): Boolean = true
+        override fun linkCel(srcFrame: Int, dstFrame: Int, layerIndex: Int): Boolean {
+            linkedCels.add(Triple(srcFrame, dstFrame, layerIndex))
+            return true
+        }
         override fun setSelection(x: Int, y: Int, w: Int, h: Int) {}
         override fun clearSelection() {}
         override fun getSelection(): SelectionState = SelectionState()
@@ -107,6 +152,7 @@ class McpProtocolTest {
         override fun hasClipboard(): Boolean = false
         override fun blitRgba(dstX: Int, dstY: Int, w: Int, h: Int, argbPixels: IntArray) {
             drawCalls += argbPixels.size
+            blits.add(BlitRecord(activeLayerIdx, activeFrameIdx, w, h, argbPixels))
         }
         override fun magicWandSelect(x: Int, y: Int, contiguous: Boolean): Boolean = true
         override fun lassoSelect(xs: IntArray, ys: IntArray): Boolean = true
@@ -141,6 +187,7 @@ class McpProtocolTest {
         }
         override fun renameLayer(layerIndex: Int, name: String): Boolean {
             renamedTo = name
+            if (layerIndex in layerNames.indices) layerNames[layerIndex] = name
             return true
         }
         override fun setLayerLocked(layerIndex: Int, locked: Boolean): Boolean {
@@ -261,6 +308,7 @@ class McpProtocolTest {
         assertTrue(names.contains("render_preview"))
         assertTrue(names.contains("export_gif"))
         assertTrue(names.contains("draw_grid"))
+        assertTrue(names.contains("render_procedural_animation"))
         assertTrue(names.contains("get_cel_grid"))
         assertTrue(names.contains("draw_image"))
         assertTrue(names.contains("add_tag"))
@@ -299,12 +347,89 @@ class McpProtocolTest {
             "adjust_hsb",
             "export_tileset",
             "export_png",
-            "batch_calls"
+            "batch_calls",
+            "render_procedural_animation"
         )
         expectedNewTools.forEach { toolName ->
             assertTrue("Missing tool $toolName", names.contains(toolName))
         }
-        assertEquals(56, names.size)
+        assertEquals(57, names.size)
+    }
+
+    @Test
+    fun renderProceduralAnimationBuildsLayersFramesAndLinksInOneTransaction() {
+        val target = FakeSpriteTarget()
+        val proto = createProtocol(target)
+        val spec = """
+            {"width":16,"height":16,"frameCount":3,"durationMs":120,
+             "palette":{"body":"#2EC44D","line":"#123D1B"},
+             "layers":[
+               {"name":"Background","linkStatic":true,"shapes":[
+                  {"type":"rect","x":0,"y":0,"w":16,"h":16,"color":"#102030"}]},
+               {"name":"Slime","shapes":[
+                  {"type":"ellipse","x":3,"y":5,"w":10,"h":9,"color":"body","outline":"line",
+                   "shadowColor":"#00000055","animate":{"bounceAmp":2,"squashAmp":0.15}}]}
+             ]}
+        """.trimIndent()
+        val reply = proto.handleJsonRpc(
+            JSONObject()
+                .put("jsonrpc", "2.0")
+                .put("id", 42)
+                .put("method", "tools/call")
+                .put(
+                    "params",
+                    JSONObject()
+                        .put("name", "render_procedural_animation")
+                        .put("arguments", JSONObject(spec))
+                )
+                .toString()
+        )!!
+        val result = JSONObject(reply).getJSONObject("result")
+        assertFalse(result.getBoolean("isError"))
+        val summary = JSONObject(result.getJSONArray("content").getJSONObject(0).getString("text"))
+        assertTrue(summary.getBoolean("ok"))
+        assertEquals(16, summary.getInt("width"))
+        assertEquals(16, summary.getInt("height"))
+        assertEquals(3, summary.getInt("frameCount"))
+        assertEquals(2, summary.getInt("layerCount"))
+        assertEquals(1, summary.getJSONArray("linkedStaticLayers").length())
+        assertEquals(0, summary.getJSONArray("linkedStaticLayers").getInt(0))
+
+        assertEquals(16, target.width)
+        assertEquals(16, target.height)
+        assertEquals(listOf("Background", "Slime"), target.layerNames)
+        assertEquals(listOf(100, 120, 120), target.addedFrames)
+        assertEquals(3, target.frameDurations.size)
+        assertEquals(120, target.frameDurations[0])
+
+        assertTrue(target.blits.any { it.layer == 0 && it.frame == 0 })
+        assertTrue(target.blits.none { it.layer == 0 && it.frame > 0 })
+        assertEquals(
+            listOf(0, 1, 2),
+            target.blits.filter { it.layer == 1 }.map { it.frame }.sorted()
+        )
+        // Static layer linked from frame 0 across the remaining frames.
+        assertEquals(listOf(Triple(0, 1, 0), Triple(0, 2, 0)), target.linkedCels)
+
+        assertEquals(1, target.txnBegins)
+        assertEquals(1, target.txnEnds)
+        assertEquals(2, target.paletteSet?.size)
+    }
+
+    @Test
+    fun renderProceduralAnimationRejectsInvalidSpecWithoutStartingTransaction() {
+        val target = FakeSpriteTarget()
+        val proto = createProtocol(target)
+        val reply = proto.handleJsonRpc(
+            """{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"render_procedural_animation","arguments":{"width":0,"height":8,"layers":[]}}}"""
+        )!!
+        val result = JSONObject(reply).getJSONObject("result")
+        assertTrue(result.getBoolean("isError"))
+        val text = result.getJSONArray("content").getJSONObject(0).getString("text")
+        assertTrue(text.contains("width"))
+        assertEquals(0, target.txnBegins)
+        assertEquals(0, target.txnEnds)
+        assertEquals(0, target.blits.size)
     }
 
     @Test

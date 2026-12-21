@@ -41,6 +41,7 @@ object McpOpenAiSchemaConverter {
         "get_sprite_info",
         "new_sprite",
         "draw_grid",
+        "render_procedural_animation",
         "draw_pixels",
         "draw_line",
         "draw_rect",
