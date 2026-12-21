@@ -2,6 +2,18 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.10.2] - 2026-12-21 (Reasoning Effort Control & Keep-Screen-On During AI Runs)
+
+### Added
+- **Reasoning Effort Setting (`AiReasoningEffort`, `AiSettingsSheet`, `OpenAiCompatClient`)**:
+  - Added a persistent **`Reasoning Effort`** selector (`Auto`, `Off`, `Low`, `Medium`, `High`) in **AI Settings**.
+  - `Auto` omits `reasoning_effort` for full compatibility with providers that reject unknown parameters; `Off` / `Low` / `Medium` / `High` sends `"reasoning_effort": "none" | "low" | "medium" | "high"` in chat-completion requests.
+  - Added unit test verifying `reasoning_effort` omission vs. emission in `AiEndpointsTest.kt`.
+
+### Improved
+- **Keep Screen Awake While AI Streams (`AiChatSheet.kt`)**:
+  - Sets `keepScreenOn = true` via `DisposableEffect` while `chatVm.isRunning` is active (restored immediately on completion or sheet close) to reduce Android socket aborts (`Software caused connection abort`) during long multi-frame reasoning runs.
+
 ## [0.10.1] - 2026-12-21 (Gemini Model Fetch, Streaming Thinking Optimization & `batch_calls` Fix)
 
 ### Fixed

@@ -57,7 +57,8 @@ data class ChatRequest(
     val messages: List<OpenAiMessage>,
     val tools: List<OpenAiToolDef> = emptyList(),
     val temperature: Double = 0.7,
-    val maxTokens: Int? = null
+    val maxTokens: Int? = null,
+    val reasoningEffort: String? = null
 )
 
 data class ChatResponse(
@@ -382,6 +383,7 @@ class OpenAiCompatClient(
                 .put("messages", messages)
                 .put("temperature", request.temperature)
             request.maxTokens?.let { root.put("max_tokens", it) }
+            request.reasoningEffort?.takeIf { it.isNotBlank() }?.let { root.put("reasoning_effort", it) }
             if (request.tools.isNotEmpty()) {
                 val tools = JSONArray()
                 request.tools.forEach { def ->

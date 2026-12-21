@@ -112,7 +112,8 @@ class McpToolAgent(
                     model = cleanSettings.model,
                     messages = messages.toList(),
                     tools = if (toolDefs.isEmpty()) emptyList() else toolDefs,
-                    temperature = cleanSettings.temperature
+                    temperature = cleanSettings.temperature,
+                    reasoningEffort = cleanSettings.reasoningEffort.apiValue
                 )
             ) { textDelta, reasoningDelta ->
                 if (reasoningDelta.isNotEmpty()) {

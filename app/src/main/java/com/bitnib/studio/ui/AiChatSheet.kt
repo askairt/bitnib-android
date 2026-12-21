@@ -43,6 +43,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +95,14 @@ fun AiChatSheet(
     val listState = rememberLazyListState()
     val messages = chatVm.messages
     val usage = chatVm.sessionUsage
+
+    // Keep the screen awake while a long AI/streaming run is active so Android doesn't drop the socket.
+    val view = LocalView.current
+    DisposableEffect(view, chatVm.isRunning) {
+        val prev = view.keepScreenOn
+        if (chatVm.isRunning) view.keepScreenOn = true
+        onDispose { view.keepScreenOn = prev }
+    }
 
     // Follow the newest message, but only at coarse text buckets: keying on the exact length
     // restarted the scroll animation on every streamed delta and caused visible jank.

@@ -229,4 +229,29 @@ class AiEndpointsTest {
         assertTrue(AiEndpoints.isGeminiBaseUrl(settings.baseUrl))
         assertTrue(AiEndpoints.modelsEndpoint(settings.baseUrl).contains("/v1beta/models"))
     }
+
+    @Test
+    fun `chat payload omits reasoning_effort when Auto and sends it when set`() {
+        val autoPayload = OpenAiCompatClient.buildChatPayload(
+            ChatRequest(
+                baseUrl = "https://api.openai.com/v1",
+                apiKey = "k",
+                model = "o3-mini",
+                messages = listOf(OpenAiMessage.user("hi")),
+                reasoningEffort = AiReasoningEffort.AUTO.apiValue
+            )
+        )
+        assertFalse(autoPayload.has("reasoning_effort"))
+
+        val lowPayload = OpenAiCompatClient.buildChatPayload(
+            ChatRequest(
+                baseUrl = "https://api.openai.com/v1",
+                apiKey = "k",
+                model = "o3-mini",
+                messages = listOf(OpenAiMessage.user("hi")),
+                reasoningEffort = AiReasoningEffort.LOW.apiValue
+            )
+        )
+        assertEquals("low", lowPayload.getString("reasoning_effort"))
+    }
 }

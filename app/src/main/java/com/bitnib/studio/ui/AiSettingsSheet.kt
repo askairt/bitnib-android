@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.bitnib.studio.ai.AiChatViewModel
 import com.bitnib.studio.ai.AiProviderPreset
 import com.bitnib.studio.ai.AiProviderPresets
+import com.bitnib.studio.ai.AiReasoningEffort
 import com.bitnib.studio.ai.AiSettings
 import com.bitnib.studio.ai.AiVerbosity
 import kotlin.math.roundToInt
@@ -266,6 +267,43 @@ fun AiSettingsSheet(
                     }
                 }
             }
+
+            SettingsLabel("REASONING EFFORT")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AiReasoningEffort.entries.forEach { level ->
+                    val selected = draft.reasoningEffort == level
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) StudioColors.AccentMcp.copy(alpha = 0.2f) else StudioColors.PanelElevated)
+                            .border(
+                                1.dp,
+                                if (selected) StudioColors.AccentMcp else StudioColors.Border,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable { draft = draft.copy(reasoningEffort = level) }
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Text(
+                            level.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) StudioColors.AccentMcp else StudioColors.TextPrimary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            Text(
+                "Controls `reasoning_effort` for models that support it (Auto omits it).",
+                fontSize = 10.sp,
+                color = StudioColors.TextMuted
+            )
 
             SettingsLabel("MAX TOOL STEPS: ${draft.maxToolSteps}")
             Slider(

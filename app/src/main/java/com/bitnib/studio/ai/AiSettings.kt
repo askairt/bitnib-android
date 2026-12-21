@@ -76,6 +76,19 @@ enum class AiVerbosity(val id: String, val label: String, val promptInstruction:
     }
 }
 
+enum class AiReasoningEffort(val id: String, val label: String, val apiValue: String?) {
+    AUTO("auto", "Auto", null),
+    NONE("none", "Off", "none"),
+    LOW("low", "Low", "low"),
+    MEDIUM("medium", "Medium", "medium"),
+    HIGH("high", "High", "high");
+
+    companion object {
+        fun fromId(id: String?): AiReasoningEffort =
+            entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
 data class AiSettings(
     val presetId: String = AiProviderPresets.OpenAI.id,
     val baseUrl: String = AiProviderPresets.OpenAI.baseUrl,
@@ -88,7 +101,8 @@ data class AiSettings(
     val compactToolSet: Boolean = true,
     val showThinking: Boolean = false,
     val verbosity: AiVerbosity = AiVerbosity.BALANCED,
-    val pixelArtGuide: Boolean = true
+    val pixelArtGuide: Boolean = true,
+    val reasoningEffort: AiReasoningEffort = AiReasoningEffort.AUTO
 ) {
     fun sanitized(): AiSettings {
         val (baseWithoutInlineKey, inlineKey) = AiEndpoints.splitInlineKey(baseUrl)
