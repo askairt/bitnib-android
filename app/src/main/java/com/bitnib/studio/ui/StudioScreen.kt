@@ -664,7 +664,8 @@ fun StudioScreen(
         ProjectsSheet(
             vm = vm,
             onLoaded = { canvasViewRef?.fitCanvas() },
-            onDismiss = { showProjectsSheet = false }
+            onDismiss = { showProjectsSheet = false },
+            onNewSprite = { showNewDialog = true }
         )
     }
 

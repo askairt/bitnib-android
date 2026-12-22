@@ -22,12 +22,12 @@ Spec: `.agents/rules/bitnib-ui-spec.md` + `docs/design-specs/01..06`
 - [x] Commit: `refactor(ui): phase 2 sidebar, color picker, and timeline`
 
 ## Phase 3 — Studio Menu, Projects & Asset Tools
-- [ ] `StudioMenuSheet.kt` — grouped FILE / CANVAS / APP, 280dp
-- [ ] `ProjectsSheet.kt` — 320dp 2-col thumbnail grid, metadata, Coral-Orange FAB
-- [ ] `BrushLibrarySheet.kt` — 280dp presets, dither patterns, save-as-brush
-- [ ] `TilesetSheet.kt` & `PowerToolsDialogs.kt` — preserve actions, align tokens
-- [ ] Verify: `assembleDebug`
-- [ ] Commit: `refactor(ui): phase 3 menu, projects, and asset sheets`
+- [x] `StudioMenuSheet.kt` — grouped FILE / CANVAS / APP, 280dp
+- [x] `ProjectsSheet.kt` — 320dp 2-col thumbnail grid, metadata, Coral-Orange FAB
+- [x] `BrushLibrarySheet.kt` — 280dp presets, dither patterns, save-as-brush
+- [x] `TilesetSheet.kt` & `PowerToolsDialogs.kt` — preserve actions, align tokens
+- [x] Verify: `assembleDebug`
+- [x] Commit: `refactor(ui): phase 3 menu, projects, and asset sheets`
 
 ## Phase 4 — AI Assistant, Floating Keyboard, MCP Bridge & Theme Picker
 - [ ] `AiChatSheet.kt` — 360dp, ref chip, collapsible thinking, tool chips, token readout, Undo/Apply bar, ⌨ toggle chip + read-only composer while keyboard active

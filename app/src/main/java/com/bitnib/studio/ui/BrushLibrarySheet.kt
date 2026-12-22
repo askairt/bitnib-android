@@ -1,5 +1,7 @@
 package com.bitnib.studio.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,18 +23,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +53,9 @@ import androidx.compose.ui.unit.sp
 import com.bitnib.studio.storage.BrushLibrary
 import com.bitnib.studio.storage.SavedBrush
 
+private val BrushSizePresets = listOf(1, 2, 3, 5)
+private val DitherPatternNames = listOf("50% Checker", "25% Weave", "Diagonal", "Noise")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrushLibrarySheet(
@@ -59,10 +64,17 @@ fun BrushLibrarySheet(
 ) {
     val context = LocalContext.current
     var brushName by remember { mutableStateOf("") }
+    var selectedPattern by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         vm.refreshSavedBrushes(context)
     }
+
+    val paletteColors = remember(vm.spriteInfo.paletteHex) {
+        vm.spriteInfo.paletteHex.map { parseHexToArgbInt(it) }
+    }
+    val ditherSecondColor = paletteColors.firstOrNull { it != vm.canvasConfig.colorArgb }
+        ?: vm.canvasConfig.colorArgb
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -70,89 +82,237 @@ fun BrushLibrarySheet(
         contentColor = StudioColors.TextPrimary
     ) {
         ImmersiveDialogEffect()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Brush, contentDescription = null, tint = StudioColors.AccentPrimary)
-                Spacer(Modifier.width(8.dp))
-                Text("Custom Brush Library (${vm.savedBrushes.size})", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Save any active selection or copied stamp buffer as a persistent reusable brush.",
-                fontSize = 11.sp,
-                color = StudioColors.TextMuted
-            )
-
-            Spacer(Modifier.height(10.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .width(StudioTokens.MenuSheetWidth)
+                    .padding(vertical = 4.dp)
             ) {
+                // Header
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Brush, contentDescription = null, tint = StudioColors.AccentPrimary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Brush Library",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "${vm.savedBrushes.size}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = StudioColors.TextMuted
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+                SectionHeaderText("Pixel Presets")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    BrushSizePresets.forEach { size ->
+                        val active = vm.canvasConfig.brushSize == size
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(StudioTokens.CardShape)
+                                .background(if (active) StudioColors.AccentPrimary.copy(alpha = 0.16f) else StudioColors.PanelElevated)
+                                .border(
+                                    StudioTokens.FlatOutline,
+                                    if (active) StudioColors.AccentPrimary else StudioColors.Border,
+                                    StudioTokens.CardShape
+                                )
+                                .clickable { vm.setBrushSize(size) }
+                                .padding(vertical = 6.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size((4 + size * 3).dp)
+                                        .background(if (active) StudioColors.AccentPrimary else StudioColors.TextPrimary)
+                                )
+                            }
+                            Text(
+                                "${size}px",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 9.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                color = if (active) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SectionHeaderText("Dither Patterns")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    DitherPatternNames.forEachIndexed { idx, name ->
+                        val active = selectedPattern == idx
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(StudioTokens.CardShape)
+                                .background(if (active) StudioColors.AccentMcp.copy(alpha = 0.14f) else StudioColors.PanelElevated)
+                                .border(
+                                    StudioTokens.FlatOutline,
+                                    if (active) StudioColors.AccentMcp else StudioColors.Border,
+                                    StudioTokens.CardShape
+                                )
+                                .clickable { selectedPattern = idx }
+                                .padding(vertical = 5.dp)
+                        ) {
+                            Canvas(modifier = Modifier.size(26.dp)) {
+                                val cells = 8
+                                val cw = size.width / cells
+                                val ch = size.height / cells
+                                for (y in 0 until cells) {
+                                    for (x in 0 until cells) {
+                                        val on = when (idx) {
+                                            0 -> (x + y) % 2 == 0
+                                            1 -> x % 2 == 0 && y % 2 == 0
+                                            2 -> (x + y) % 4 < 2
+                                            else -> (x * 7 + y * 13 + x * y * 3) % 5 < 2
+                                        }
+                                        if (on) {
+                                            drawRect(
+                                                color = StudioColors.TextPrimary,
+                                                topLeft = androidx.compose.ui.geometry.Offset(x * cw, y * ch),
+                                                size = androidx.compose.ui.geometry.Size(cw, ch)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                name,
+                                fontSize = 8.sp,
+                                color = if (active) StudioColors.AccentMcp else StudioColors.TextMuted,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = {
+                        vm.ditherGradient(ditherSecondColor, 0, selectedPattern)
+                        vm.showStatus("Dither ${DitherPatternNames[selectedPattern]}")
+                    },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 3.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(Color(vm.canvasConfig.colorArgb))
+                                .border(1.dp, StudioColors.Border, RoundedCornerShape(2.dp))
+                        )
+                        Text("Apply to Selection / Frame", fontSize = 10.sp, maxLines = 1)
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                SectionHeaderText("Saved Stamps (${vm.savedBrushes.size})")
+                if (vm.savedBrushes.isEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(84.dp)
+                            .clip(StudioTokens.CardShape)
+                            .background(StudioColors.Bg)
+                            .border(StudioTokens.FlatOutline, StudioColors.Border, StudioTokens.CardShape)
+                    ) {
+                        Text(
+                            "No saved stamps yet.\nMake a selection or copy pixels, then save below.",
+                            color = StudioColors.TextMuted,
+                            fontSize = 11.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp)
+                    ) {
+                        items(vm.savedBrushes, key = { it.id }) { brush ->
+                            SavedBrushRow(
+                                brush = brush,
+                                onUse = {
+                                    vm.equipSavedBrush(context, brush)
+                                    onDismiss()
+                                },
+                                onDelete = { vm.deleteSavedBrush(context, brush.id) }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = brushName,
                     onValueChange = { brushName = it },
-                    label = { Text("Brush name") },
+                    label = { Text("Brush name", fontSize = 10.sp) },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
                 )
-                Button(
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
                     onClick = {
                         vm.saveCurrentAsBrush(context, brushName.trim())
                         brushName = ""
                     },
                     enabled = vm.selection.active || vm.hasClipboard,
-                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentPrimary)
+                    border = BorderStroke(StudioTokens.FlatOutline, StudioColors.AccentPrimary),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Save", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            if (vm.savedBrushes.isEmpty()) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(StudioColors.Bg)
-                        .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
-                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = null,
+                        tint = StudioColors.AccentPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
                     Text(
-                        "No saved brushes yet.\nMake a selection or copy pixels, then tap Save.",
-                        color = StudioColors.TextMuted,
+                        "Save Selection as Brush",
+                        color = StudioColors.AccentPrimary,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
                 }
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(220.dp)
-                ) {
-                    items(vm.savedBrushes, key = { it.id }) { brush ->
-                        SavedBrushRow(
-                            brush = brush,
-                            onUse = {
-                                vm.equipSavedBrush(context, brush)
-                                onDismiss()
-                            },
-                            onDelete = { vm.deleteSavedBrush(context, brush.id) }
-                        )
-                    }
-                }
+                Spacer(Modifier.height(14.dp))
             }
-            Spacer(Modifier.height(14.dp))
         }
     }
+}
+
+@Composable
+private fun SectionHeaderText(title: String) {
+    Text(
+        title,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.6.sp,
+        color = StudioColors.TextMuted,
+        modifier = Modifier.padding(bottom = 4.dp)
+    )
 }
 
 @Composable
@@ -173,19 +333,19 @@ private fun SavedBrushRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(StudioTokens.CardShape)
             .background(StudioColors.PanelElevated)
-            .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
+            .border(StudioTokens.FlatOutline, StudioColors.Border, StudioTokens.CardShape)
             .clickable { onUse() }
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(40.dp)
+                .size(36.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(StudioColors.Bg)
-                .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
+                .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
         ) {
             if (preview != null) {
                 Image(
@@ -193,22 +353,23 @@ private fun SavedBrushRow(
                     contentDescription = brush.name,
                     contentScale = ContentScale.Fit,
                     filterQuality = FilterQuality.None,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(30.dp)
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(brush.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = StudioColors.TextPrimary)
+            Text(brush.name, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = StudioColors.TextPrimary)
             Text(
                 "${brush.width}×${brush.height} px · Tap to equip Stamp",
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
-                color = StudioColors.TextMuted
+                fontSize = 10.sp,
+                color = StudioColors.TextMuted,
+                maxLines = 1
             )
         }
-        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-            Icon(Icons.Default.Delete, contentDescription = "Delete Brush", tint = StudioColors.StatusErr, modifier = Modifier.size(18.dp))
+        IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+            Icon(Icons.Default.Delete, contentDescription = "Delete Brush", tint = StudioColors.StatusErr, modifier = Modifier.size(16.dp))
         }
     }
 }

@@ -99,176 +99,182 @@ fun StudioMenuSheet(
         contentColor = StudioColors.TextPrimary
     ) {
         ImmersiveDialogEffect()
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        // 280dp drawer content, centered inside the sheet.
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .width(StudioTokens.MenuSheetWidth)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                // App header: brand chip + version (real BuildConfig version via vm.currentVersionName).
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(StudioTokens.CardShape)
+                            .background(StudioColors.AccentPrimary)
+                    ) {
+                        Icon(
+                            Icons.Default.Brush,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(9.dp))
+                    Column {
+                        Text(
+                            "Bitnib Studio",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            color = StudioColors.TextPrimary
+                        )
+                        Text(
+                            if (currentVersion.isBlank()) "Pixel Art Studio" else "v$currentVersion",
+                            fontSize = 10.sp,
+                            color = StudioColors.TextMuted
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                MenuSectionHeader("FILE")
+                MenuRow("New Canvas", Icons.Default.Add) { runAndClose(onNewSprite) }
+                MenuRow("Projects", Icons.Default.FolderOpen) { runAndClose(onOpenProjects) }
+                MenuRow("Import Image", Icons.Default.Image) { runAndClose(onImportPngLayer) }
+                MenuRow("Import Sheet", Icons.Default.GridView) { runAndClose(onImportSpriteSheet) }
+                MenuRow("Open .aseprite", Icons.Default.FileOpen) { runAndClose(onOpenAseprite) }
+                MenuRow("Save .aseprite", Icons.Default.Save) { runAndClose(onSaveAseprite) }
+                MenuRow("Sync Folder", Icons.Default.Sync) { runAndClose(onPickSyncFolder) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        "Export",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StudioColors.TextMuted,
+                        modifier = Modifier.width(50.dp)
+                    )
+                    ExportChip("PNG", Modifier.weight(1f)) { runAndClose(onExportPng) }
+                    ExportChip("WebP", Modifier.weight(1f)) { runAndClose(onExportWebp) }
+                    ExportChip("GIF", Modifier.weight(1f)) { runAndClose(onExportGif) }
+                    ExportChip("Sheet", Modifier.weight(1f)) { runAndClose(onExportSpriteSheet) }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                MenuSectionHeader("CANVAS")
+                MenuRow("Resize & Crop", Icons.Default.AspectRatio) { runAndClose(onOpenResize) }
+                MenuRow("Trim Borders", Icons.Default.ContentCut) { runAndClose(onTrimCanvas) }
+                MenuRow("Pixel Text", Icons.Default.TextFields) { runAndClose(onOpenPixelText) }
+                MenuRow("Dither Gradient", Icons.Default.Gradient) { runAndClose(onOpenDitherGradient) }
+                MenuRow("Hue / Sat / Bright", Icons.Default.Tune) { runAndClose(onOpenAdjustHsb) }
+                MenuRow("1px Outline", Icons.Default.BorderOuter) { runAndClose(onApplyOutline) }
+                MenuRow("RotSprite 45°", Icons.AutoMirrored.Filled.RotateRight) { runAndClose(onRotSprite45) }
+                MenuRow("Tileset Mode", Icons.Default.GridView) { runAndClose(onOpenTileset) }
+                MenuRow("Reference Trace", Icons.Default.Image) { runAndClose(onPickReferenceImage) }
+
+                Spacer(Modifier.height(6.dp))
+                MenuSectionHeader("APP")
+                MenuRow("Brush Library", Icons.Default.Brush) { runAndClose(onOpenBrushLibrary) }
+                MenuRow("Themes & Customization", Icons.Default.Palette) { runAndClose(onOpenThemes) }
+                MenuRow("Manual & Documentation", Icons.AutoMirrored.Filled.MenuBook) { runAndClose(onOpenManual) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
+                ) {
+                    MenuRow(
+                        label = "Check for Updates",
+                        icon = Icons.Default.SystemUpdate,
+                        badge = updateAvailable,
+                        modifier = Modifier.weight(1f)
+                    ) { runAndClose(onCheckForUpdates) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) {
+                        Text("Auto", fontSize = 9.5.sp, color = StudioColors.TextMuted)
+                        Switch(checked = autoCheckUpdates, onCheckedChange = onToggleAutoCheck)
+                    }
+                }
+
+                Text(
+                    "Autosave: Enabled · Local Storage",
+                    fontSize = 10.sp,
+                    color = StudioColors.TextMuted,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+                // Gesture-bar clearance so the last row is never blocked.
+                Spacer(Modifier.height(56.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuSectionHeader(title: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            title,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.9.sp,
+            color = StudioColors.TextMuted,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+        )
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 4.dp)
-        ) {
-            SectionLabel("FILE & PROJECT")
-            GridRows(
-                listOf(
-                    MenuTileSpec("New Sprite", Icons.Default.Add) { runAndClose(onNewSprite) },
-                    MenuTileSpec("Projects & Auto", Icons.Default.FolderOpen) { runAndClose(onOpenProjects) },
-                    MenuTileSpec("Open .aseprite", Icons.Default.FileOpen) { runAndClose(onOpenAseprite) },
-                    MenuTileSpec("Save .aseprite", Icons.Default.Save) { runAndClose(onSaveAseprite) },
-                    MenuTileSpec("Import PNG Layer", Icons.Default.Image) { runAndClose(onImportPngLayer) },
-                    MenuTileSpec("Import Sheet", Icons.Default.GridView) { runAndClose(onImportSpriteSheet) },
-                    MenuTileSpec("Sync Folder", Icons.Default.Sync) { runAndClose(onPickSyncFolder) }
-                )
-            )
-
-            SectionLabel("EXPORT (1× – 8×)")
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                ExportChip("PNG", Modifier.weight(1f)) { runAndClose(onExportPng) }
-                ExportChip("WebP", Modifier.weight(1f)) { runAndClose(onExportWebp) }
-                ExportChip("GIF", Modifier.weight(1f)) { runAndClose(onExportGif) }
-                ExportChip("Sheet", Modifier.weight(1f)) { runAndClose(onExportSpriteSheet) }
-            }
-
-            SectionLabel("CANVAS & EFFECTS")
-            GridRows(
-                listOf(
-                    MenuTileSpec("Resize / 2× EPX", Icons.Default.AspectRatio) { runAndClose(onOpenResize) },
-                    MenuTileSpec("Trim Borders", Icons.Default.ContentCut) { runAndClose(onTrimCanvas) },
-                    MenuTileSpec("Pixel Text", Icons.Default.TextFields) { runAndClose(onOpenPixelText) },
-                    MenuTileSpec("Dither Gradient", Icons.Default.Gradient) { runAndClose(onOpenDitherGradient) },
-                    MenuTileSpec("Hue / Sat / Bright", Icons.Default.Tune) { runAndClose(onOpenAdjustHsb) },
-                    MenuTileSpec("1px Outline", Icons.Default.BorderOuter) { runAndClose(onApplyOutline) },
-                    MenuTileSpec("RotSprite 45°", Icons.AutoMirrored.Filled.RotateRight) { runAndClose(onRotSprite45) },
-                    MenuTileSpec("Brush Library", Icons.Default.Brush) { runAndClose(onOpenBrushLibrary) },
-                    MenuTileSpec("Tileset & Map", Icons.Default.GridView) { runAndClose(onOpenTileset) },
-                    MenuTileSpec("Reference Trace", Icons.Default.Image) { runAndClose(onPickReferenceImage) }
-                )
-            )
-
-            SectionLabel("APP & HELP")
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MenuTile(
-                    label = "Theme & UI Scale",
-                    icon = Icons.Default.Palette,
-                    accent = StudioColors.AccentPrimary,
-                    modifier = Modifier.weight(1f)
-                ) { runAndClose(onOpenThemes) }
-                MenuTile(
-                    label = "User Manual",
-                    icon = Icons.AutoMirrored.Filled.MenuBook,
-                    accent = StudioColors.AccentMcp,
-                    modifier = Modifier.weight(1f)
-                ) { runAndClose(onOpenManual) }
-            }
-
-            SectionLabel("UPDATES")
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                MenuTile(
-                    label = if (currentVersion.isBlank()) "Check for Updates" else "Check for Updates (v$currentVersion)",
-                    icon = Icons.Default.SystemUpdate,
-                    accent = if (updateAvailable) StudioColors.AccentPrimary else StudioColors.AccentMcp,
-                    badge = updateAvailable,
-                    modifier = Modifier.weight(1f)
-                ) { runAndClose(onCheckForUpdates) }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Switch(checked = autoCheckUpdates, onCheckedChange = onToggleAutoCheck)
-                    Text(
-                        "Auto-check",
-                        fontSize = 9.sp,
-                        color = StudioColors.TextMuted
-                    )
-                }
-            }
-
-            // Gesture-bar clearance so the last row is never blocked.
-            Spacer(Modifier.height(72.dp))
-        }
-    }
-}
-
-private data class MenuTileSpec(
-    val label: String,
-    val icon: ImageVector,
-    val onClick: () -> Unit
-)
-
-@Composable
-private fun SectionLabel(title: String) {
-    Text(
-        title,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.8.sp,
-        color = StudioColors.TextMuted
-    )
-}
-
-@Composable
-private fun GridRows(items: List<MenuTileSpec>) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items.chunked(2).forEach { pair ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                pair.forEach { spec ->
-                    MenuTile(
-                        label = spec.label,
-                        icon = spec.icon,
-                        modifier = Modifier.weight(1f),
-                        onClick = spec.onClick
-                    )
-                }
-                if (pair.size == 1) {
-                    Spacer(Modifier.weight(1f))
-                }
-            }
-        }
+                .height(StudioTokens.FlatOutline)
+                .background(StudioColors.Border)
+        )
     }
 }
 
 @Composable
-private fun MenuTile(
+private fun MenuRow(
     label: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
-    accent: Color = StudioColors.TextPrimary,
     badge: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(StudioColors.PanelElevated)
-            .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
+            .fillMaxWidth()
+            .padding(vertical = 1.dp)
+            .clip(StudioTokens.CardShape)
             .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(7.dp))
+        Icon(icon, contentDescription = null, tint = StudioColors.TextMuted, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             label,
-            fontSize = 12.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
             color = StudioColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier.weight(1f)
         )
         if (badge) {
-            Spacer(Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(7.dp)
                     .clip(CircleShape)
                     .background(StudioColors.AccentPrimary)
             )
@@ -281,12 +287,12 @@ private fun ExportChip(label: String, modifier: Modifier = Modifier, onClick: ()
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(StudioTokens.CornerRadius))
             .background(StudioColors.PanelElevated)
-            .border(1.dp, StudioColors.Border, RoundedCornerShape(8.dp))
+            .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(StudioTokens.CornerRadius))
             .clickable { onClick() }
-            .padding(vertical = 8.dp)
+            .padding(vertical = 7.dp)
     ) {
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = StudioColors.AccentMcp)
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = StudioColors.AccentMcp, maxLines = 1)
     }
 }
