@@ -24,8 +24,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowLeft
+import androidx.compose.material.icons.automirrored.filled.ArrowRight
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
@@ -914,21 +916,21 @@ private fun ArrowNudgePad(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(StudioColors.Panel.copy(alpha = 0.85f))
+            .background(StudioColors.Panel.copy(alpha = 0.90f))
             .border(
-                1.dp,
+                StudioTokens.FlatOutline,
                 if (accentBorder) StudioColors.AccentMcp else StudioColors.Border,
                 RoundedCornerShape(10.dp)
             )
-            .padding(2.dp)
+            .padding(5.dp)
     ) {
-        NudgeBtn(Icons.Default.KeyboardArrowUp) { onNudge(0, -1) }
-        Row {
-            NudgeBtn(Icons.AutoMirrored.Filled.KeyboardArrowLeft) { onNudge(-1, 0) }
+        NudgeBtn(Icons.Default.ArrowDropUp, "Nudge up") { onNudge(0, -1) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NudgeBtn(Icons.AutoMirrored.Filled.ArrowLeft, "Nudge left") { onNudge(-1, 0) }
             Spacer(Modifier.width(24.dp))
-            NudgeBtn(Icons.AutoMirrored.Filled.KeyboardArrowRight) { onNudge(1, 0) }
+            NudgeBtn(Icons.AutoMirrored.Filled.ArrowRight, "Nudge right") { onNudge(1, 0) }
         }
-        NudgeBtn(Icons.Default.KeyboardArrowDown) { onNudge(0, 1) }
+        NudgeBtn(Icons.Default.ArrowDropDown, "Nudge down") { onNudge(0, 1) }
     }
 }
 
@@ -1065,15 +1067,17 @@ private fun DrawActionPad(
 }
 
 @Composable
-private fun NudgeBtn(icon: ImageVector, onClick: () -> Unit) {
+private fun NudgeBtn(icon: ImageVector, description: String, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(26.dp)
+            .size(28.dp)
             .clip(RoundedCornerShape(6.dp))
+            .background(StudioColors.PanelElevated)
+            .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
             .clickable { onClick() }
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = StudioColors.TextPrimary)
+        Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp), tint = StudioColors.TextPrimary)
     }
 }
 
@@ -1203,14 +1207,24 @@ private fun PortraitBottomDeck(
                     .clickable { onOpenColorPicker() }
             )
             Spacer(Modifier.width(8.dp))
-            Text(
-                hexStr,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = StudioColors.TextPrimary,
-                maxLines = 1
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(StudioColors.PanelElevated)
+                    .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
+                    .clickable { onOpenColorPicker() }
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    hexStr,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioColors.TextPrimary,
+                    maxLines = 1
+                )
+            }
         }
 
         // Zone 4b: thumb cursor deck (Smart Cursor only) — DRAW/ERASE/PICK + compact D-pad.

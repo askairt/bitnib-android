@@ -296,7 +296,7 @@ fun AiChatContent(
                         .background(StudioColors.PanelElevated)
                         .border(1.dp, StudioColors.Border, RoundedCornerShape(12.dp))
                         .clickable { onOpenSettings() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
                     Text(
                         chatVm.settings.model.ifBlank { "Select model" },
@@ -343,7 +343,7 @@ fun AiChatContent(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = if (compact) 0.dp else 2.dp, bottom = if (compact) 3.dp else 6.dp)
+                    .padding(top = if (compact) 4.dp else 6.dp, bottom = if (compact) 4.dp else 6.dp)
             ) {
                 Text(
                     TokenUsageFormatter.format(usage),

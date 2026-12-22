@@ -280,6 +280,27 @@ internal fun PortraitContextStrip(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .clip(RoundedCornerShape(StudioTokens.CornerRadius))
+                .background(if (vm.showFloatingPreview) StudioColors.PanelElevated else Color.Transparent)
+                .border(
+                    StudioTokens.FlatOutline,
+                    if (vm.showFloatingPreview) StudioColors.AccentMcp else StudioColors.Border,
+                    RoundedCornerShape(StudioTokens.CornerRadius)
+                )
+                .clickable { vm.toggleFloatingPreview() }
+                .padding(horizontal = 7.dp, vertical = 3.dp)
+        ) {
+            Text(
+                "Preview",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (vm.showFloatingPreview) StudioColors.TextPrimary else StudioColors.TextMuted,
+                maxLines = 1
+            )
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(RoundedCornerShape(StudioTokens.CornerRadius))
                 .background(StudioColors.PanelElevated)
                 .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(StudioTokens.CornerRadius))
                 .clickable { vm.setBrushSize(nextBrushSize(vm.canvasConfig.brushSize)) }
