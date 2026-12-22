@@ -7,11 +7,13 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,12 +47,14 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -64,11 +68,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,14 +114,17 @@ fun AiChatSheet(
         contentColor = StudioColors.TextPrimary
     ) {
         ImmersiveDialogEffect()
-        AiSidebarPanel(
-            chatVm = chatVm,
-            onClose = onDismiss,
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .padding(start = 4.dp, end = 4.dp, bottom = 64.dp)
-        )
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            AiSidebarPanel(
+                chatVm = chatVm,
+                onClose = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = StudioTokens.ChatSheetWidth)
+                    .fillMaxHeight(0.92f)
+                    .padding(start = 4.dp, end = 4.dp, bottom = 64.dp)
+            )
+        }
     }
 }
 
@@ -125,6 +136,8 @@ fun AiChatSheet(
 fun AiSidebarPanel(
     chatVm: AiChatViewModel,
     onClose: (() -> Unit)? = null,
+    onUndo: (() -> Unit)? = null,
+    onRedo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showSettings by remember { mutableStateOf(false) }
@@ -139,6 +152,8 @@ fun AiSidebarPanel(
             chatVm = chatVm,
             onOpenSettings = { showSettings = true },
             onClose = onClose,
+            onUndo = onUndo,
+            onRedo = onRedo,
             modifier = modifier
         )
     }
@@ -155,6 +170,8 @@ fun AiChatContent(
     chatVm: AiChatViewModel,
     onOpenSettings: () -> Unit,
     onClose: (() -> Unit)? = null,
+    onUndo: (() -> Unit)? = null,
+    onRedo: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var input by remember { mutableStateOf("") }
@@ -162,6 +179,26 @@ fun AiChatContent(
     var referenceImageBase64 by remember { mutableStateOf<String?>(null) }
     var referencePreviewBytes by remember { mutableStateOf<ByteArray?>(null) }
     val pickContext = LocalContext.current
+    val layoutPrefs = remember {
+        pickContext.getSharedPreferences("bitnib_prefs", Context.MODE_PRIVATE)
+    }
+    var inAppKeyboard by remember {
+        mutableStateOf(layoutPrefs.getBoolean("use_in_app_keyboard", false))
+    }
+    var miniShift by remember { mutableStateOf(false) }
+    var hostSize by remember { mutableStateOf(IntSize.Zero) }
+    var actionBarHiddenFor by remember { mutableStateOf<String?>(null) }
+    val focusManager = LocalFocusManager.current
+    val setInAppKeyboard: (Boolean) -> Unit = { enabled ->
+        inAppKeyboard = enabled
+        if (!enabled) miniShift = false
+        layoutPrefs.edit().putBoolean("use_in_app_keyboard", enabled).apply()
+    }
+    val clipboardText: () -> String? = {
+        val cm = pickContext.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        val clip = cm?.primaryClip
+        if (clip != null && clip.itemCount > 0) clip.getItemAt(0)?.coerceToText(pickContext)?.toString() else null
+    }
     val pickReferenceImage = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -188,6 +225,20 @@ fun AiChatContent(
     val listState = rememberLazyListState()
     val messages = chatVm.messages
     val usage = chatVm.sessionUsage
+    val sendMessage: () -> Unit = {
+        if (!chatVm.isRunning) {
+            val text = input
+            if (text.isNotBlank()) {
+                input = ""
+                chatVm.send(
+                    text,
+                    attachCanvasPng = attachCanvas,
+                    referenceImageBase64 = referenceImageBase64
+                )
+                clearReferenceImage()
+            }
+        }
+    }
 
     // Keep the screen awake while a long AI/streaming run is active so Android doesn't drop the socket.
     val view = LocalView.current
@@ -220,12 +271,15 @@ fun AiChatContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .onSizeChanged { hostSize = it }
                 .padding(horizontal = 10.dp)
         ) {
-            // Header
+            // Header (56dp on tall hosts, 44dp when the docked tab is short).
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (compact) 44.dp else 56.dp)
             ) {
                 Icon(
                     Icons.Default.AutoAwesome,
@@ -410,7 +464,59 @@ fun AiChatContent(
                 }
             }
 
-            // Composer
+            // Apply / Undo action bar after a tool-carrying assistant reply.
+            val lastToolReply = messages.lastOrNull {
+                it.role == ChatRole.ASSISTANT && !it.isError && it.toolCalls.isNotEmpty()
+            }
+            if (lastToolReply != null && !chatVm.isRunning && actionBarHiddenFor != lastToolReply.id) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (compact) 3.dp else 6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onUndo?.invoke() },
+                        enabled = onUndo != null,
+                        border = BorderStroke(StudioTokens.FlatOutline, StudioColors.Border),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Text("↩ Undo", fontSize = 11.sp, color = StudioColors.TextPrimary, maxLines = 1)
+                    }
+                    if (onRedo != null) {
+                        OutlinedButton(
+                            onClick = { onRedo.invoke() },
+                            border = BorderStroke(StudioTokens.FlatOutline, StudioColors.Border),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("↪ Redo", fontSize = 11.sp, color = StudioColors.TextPrimary, maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(StudioTokens.CornerRadius))
+                            .background(StudioColors.AccentPrimary)
+                            .clickable { actionBarHiddenFor = lastToolReply.id }
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        Text(
+                            "✓ Apply to Canvas",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            // Composer (read-only while the in-app keyboard is active)
             Row(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -418,16 +524,30 @@ fun AiChatContent(
                     .fillMaxWidth()
                     .padding(top = if (compact) 2.dp else 4.dp)
             ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    placeholder = { Text("Describe a sprite, animation or edit…", fontSize = 12.sp) },
-                    maxLines = if (compact) 2 else 4,
-                    textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .then(if (compact) Modifier.height(48.dp) else Modifier)
-                )
+                Box(modifier = Modifier.weight(1f)) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        readOnly = inAppKeyboard,
+                        placeholder = { Text("Describe a sprite, animation or edit…", fontSize = 12.sp) },
+                        maxLines = if (compact) 2 else 4,
+                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (compact) Modifier.height(48.dp) else Modifier)
+                    )
+                    if (inAppKeyboard) {
+                        // Swallow focuses/taps so the system IME never opens behind the mini keyboard.
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { focusManager.clearFocus() }
+                        )
+                    }
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -444,18 +564,7 @@ fun AiChatContent(
                                 else StudioColors.PanelElevated
                             )
                             .clickable(enabled = chatVm.isRunning || sendEnabled) {
-                                if (chatVm.isRunning) {
-                                    chatVm.stop()
-                                } else {
-                                    val text = input
-                                    input = ""
-                                    chatVm.send(
-                                        text,
-                                        attachCanvasPng = attachCanvas,
-                                        referenceImageBase64 = referenceImageBase64
-                                    )
-                                    clearReferenceImage()
-                                }
+                                if (chatVm.isRunning) chatVm.stop() else sendMessage()
                             }
                     ) {
                         when {
@@ -506,6 +615,22 @@ fun AiChatContent(
                             Icons.Default.AddPhotoAlternate,
                             contentDescription = if (hasReference) "Reference image attached (tap to clear)" else "Attach reference image",
                             tint = if (hasReference) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { setInAppKeyboard(!inAppKeyboard) },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (inAppKeyboard) StudioColors.AccentPrimary.copy(alpha = 0.18f) else StudioColors.PanelElevated
+                            )
+                    ) {
+                        Icon(
+                            Icons.Default.Keyboard,
+                            contentDescription = "Toggle in-app keyboard",
+                            tint = if (inAppKeyboard) StudioColors.AccentPrimary else StudioColors.TextMuted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -587,10 +712,61 @@ fun AiChatContent(
                     if (messages.isNotEmpty()) {
                         StarterChipsRow(compact = true, scrollable = false) { prompt -> chatVm.send(prompt) }
                     }
+                    // In-app keyboard toggle chip: hides the system IME while active.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (inAppKeyboard) StudioColors.AccentPrimary.copy(alpha = 0.16f)
+                                else StudioColors.PanelElevated
+                            )
+                            .border(
+                                1.dp,
+                                if (inAppKeyboard) StudioColors.AccentPrimary else StudioColors.Border,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable { setInAppKeyboard(!inAppKeyboard) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Keyboard,
+                            contentDescription = null,
+                            tint = if (inAppKeyboard) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (inAppKeyboard) "In-app keys ✕" else "In-app keys",
+                            fontSize = 11.sp,
+                            color = if (inAppKeyboard) StudioColors.AccentPrimary else StudioColors.TextMuted
+                        )
+                    }
                 }
             }
 
             Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
+        }
+
+        // Floating compact in-app keyboard overlay (drag grip to reposition, double-tap to re-dock).
+        if (inAppKeyboard) {
+            FloatingMiniKeyboard(
+                shift = miniShift,
+                containerSize = hostSize,
+                onKey = { press, clip ->
+                    val edit = applyKey(input, press, miniShift, clip)
+                    input = edit.text
+                    miniShift = edit.shift
+                },
+                onMacro = { macro ->
+                    input = if (input.isBlank()) macro else "${input.trimEnd()} $macro"
+                },
+                canSend = !chatVm.isRunning && input.isNotBlank(),
+                isRunning = chatVm.isRunning,
+                onSend = sendMessage,
+                onStop = { chatVm.stop() },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 }

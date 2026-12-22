@@ -1,6 +1,7 @@
 package com.bitnib.studio.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -269,6 +270,7 @@ object StudioColors {
     private const val PREFS_NAME = "bitnib_prefs"
     private const val KEY_THEME_ID = "theme_id"
     private const val KEY_UI_SCALE = "ui_scale"
+    private const val KEY_FOLLOW_DARK = "follow_system_dark"
     const val MIN_UI_SCALE = 0.70f
     const val MAX_UI_SCALE = 1.25f
 
@@ -276,6 +278,10 @@ object StudioColors {
         private set
 
     var uiScale by mutableFloatStateOf(1.0f)
+        private set
+
+    /** When enabled, the app follows the system light/dark mode (Obsidian / Paper Light). */
+    var followSystemDark by mutableStateOf(false)
         private set
 
     val Bg: Color get() = current.bg
@@ -289,9 +295,18 @@ object StudioColors {
     val StatusOk: Color get() = current.statusOk
     val StatusErr: Color get() = current.statusErr
 
+    private fun isSystemNight(context: Context): Boolean =
+        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
     fun loadSaved(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        current = StudioThemes.findById(prefs.getString(KEY_THEME_ID, StudioThemes.Obsidian.id))
+        followSystemDark = prefs.getBoolean(KEY_FOLLOW_DARK, false)
+        current = if (followSystemDark) {
+            if (isSystemNight(context)) StudioThemes.Obsidian else StudioThemes.PaperLight
+        } else {
+            StudioThemes.findById(prefs.getString(KEY_THEME_ID, StudioThemes.Obsidian.id))
+        }
         uiScale = prefs.getFloat(KEY_UI_SCALE, 1.0f).coerceIn(MIN_UI_SCALE, MAX_UI_SCALE)
     }
 
@@ -301,6 +316,17 @@ object StudioColors {
             .edit()
             .putString(KEY_THEME_ID, theme.id)
             .apply()
+    }
+
+    fun setFollowSystemDarkAndSave(context: Context, enabled: Boolean) {
+        followSystemDark = enabled
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_FOLLOW_DARK, enabled).apply()
+        current = if (enabled) {
+            if (isSystemNight(context)) StudioThemes.Obsidian else StudioThemes.PaperLight
+        } else {
+            StudioThemes.findById(prefs.getString(KEY_THEME_ID, StudioThemes.Obsidian.id))
+        }
     }
 
     fun setUiScaleAndSave(context: Context, scale: Float) {

@@ -30,14 +30,14 @@ Spec: `.agents/rules/bitnib-ui-spec.md` + `docs/design-specs/01..06`
 - [x] Commit: `refactor(ui): phase 3 menu, projects, and asset sheets`
 
 ## Phase 4 — AI Assistant, Floating Keyboard, MCP Bridge & Theme Picker
-- [ ] `AiChatSheet.kt` — 360dp, ref chip, collapsible thinking, tool chips, token readout, Undo/Apply bar, ⌨ toggle chip + read-only composer while keyboard active
-- [ ] `FloatingMiniKeyboard.kt` (NEW) — floating compact keyboard, pure-Kotlin `applyKey`, `use_in_app_keyboard` pref
-- [ ] `applyKey` unit test under `app/src/test/java/com/bitnib/studio/ui/`
-- [ ] `AiSettingsSheet.kt` — provider, Base URL, masked key, model, temperature, connection test (preserve effort + proMode)
-- [ ] `McpBridgeSheet.kt` — stays in `com.bitnib.studio.ui`, server toggle, status, endpoint copy, live log
-- [ ] `ThemePickerSheet.kt` — swatch grid + system dark mode toggle
-- [ ] Verify: `assembleDebug testDebugUnitTest --tests com.bitnib.studio.ui.*`
-- [ ] Commit: `refactor(ui): phase 4 AI, floating keyboard, MCP bridge, and theme picker`
+- [x] `AiChatSheet.kt` — 360dp, ref chip, collapsible thinking, tool chips, token readout, Undo/Apply bar, ⌨ toggle chip + read-only composer while keyboard active
+- [x] `FloatingMiniKeyboard.kt` (NEW) — floating compact keyboard, pure-Kotlin `applyKey`, `use_in_app_keyboard` pref
+- [x] `applyKey` unit test under `app/src/test/java/com/bitnib/studio/ui/` (`FloatingMiniKeyboardTest`)
+- [x] `AiSettingsSheet.kt` — provider, Base URL, masked key, model, temperature, connection test (preserve effort + proMode)
+- [x] `McpBridgeSheet.kt` — stays in `com.bitnib.studio.ui`, server toggle, status, endpoint copy, live log
+- [x] `ThemePickerSheet.kt` — swatch grid + system dark mode toggle (Obsidian / Paper Light via `follow_system_dark`)
+- [x] Verify: `assembleDebug testDebugUnitTest --tests com.bitnib.studio.ui.*`
+- [x] Commit: `refactor(ui): phase 4 AI, floating keyboard, MCP bridge, and theme picker`
 
 ## Phase 5 — Manual, App Update & Import Dialogs
 - [ ] `ManualSheet.kt` — 300dp, search field, tabbed reference sections

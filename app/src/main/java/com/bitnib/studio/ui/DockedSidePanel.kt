@@ -208,6 +208,8 @@ fun DockedSidePanel(
             else -> AiSidebarPanel(
                 chatVm = chatVm,
                 onClose = null,
+                onUndo = { vm.undo() },
+                onRedo = { vm.redo() },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()

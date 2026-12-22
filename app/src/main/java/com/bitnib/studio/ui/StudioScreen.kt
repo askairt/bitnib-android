@@ -582,12 +582,14 @@ fun StudioScreen(
             AiSidebarPanel(
                 chatVm = aiChatVm,
                 onClose = { showAiSidebar = false },
+                onUndo = { vm.undo() },
+                onRedo = { vm.redo() },
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(top = topBarHeightDp + StudioTokens.ContextStripHeight)
                     .fillMaxHeight()
                     .width(
-                        minOf(312.dp, LocalConfiguration.current.screenWidthDp.dp / StudioColors.uiScale * 0.84f)
+                        minOf(StudioTokens.ChatSheetWidth, LocalConfiguration.current.screenWidthDp.dp / StudioColors.uiScale * 0.92f)
                     )
                     .background(StudioColors.Panel)
                     .border(1.dp, StudioColors.Border)

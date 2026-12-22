@@ -23,6 +23,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -193,6 +194,40 @@ fun ThemePickerSheet(
                         }
                     }
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            // Follow the system light/dark mode (Obsidian at night, Paper Light by day).
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(StudioTokens.CardShape)
+                    .background(StudioColors.PanelElevated)
+                    .border(StudioTokens.FlatOutline, StudioColors.Border, StudioTokens.CardShape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Follow System Dark Mode",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StudioColors.TextPrimary
+                    )
+                    Text(
+                        if (StudioColors.followSystemDark) "Using system dark/light appearance"
+                        else "Using the selected theme above",
+                        fontSize = 10.sp,
+                        color = StudioColors.TextMuted
+                    )
+                }
+                Switch(
+                    checked = StudioColors.followSystemDark,
+                    onCheckedChange = { enabled ->
+                        StudioColors.setFollowSystemDarkAndSave(context, enabled)
+                        onThemeChanged(StudioColors.current)
+                    }
+                )
             }
             Spacer(Modifier.height(14.dp))
         }
