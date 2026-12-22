@@ -910,8 +910,11 @@ internal fun QuickTogglePill(
 private fun ArrowNudgePad(
     modifier: Modifier = Modifier,
     accentBorder: Boolean = false,
+    buttonSize: androidx.compose.ui.unit.Dp = 36.dp,
     onNudge: (Int, Int) -> Unit
 ) {
+    val iconSize = (buttonSize.value * 0.68f).dp
+    val centerGap = (buttonSize.value * 0.80f).dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -922,15 +925,15 @@ private fun ArrowNudgePad(
                 if (accentBorder) StudioColors.AccentMcp else StudioColors.Border,
                 RoundedCornerShape(10.dp)
             )
-            .padding(5.dp)
+            .padding(3.dp)
     ) {
-        NudgeBtn(Icons.Default.ArrowDropUp, "Nudge up") { onNudge(0, -1) }
+        NudgeBtn(Icons.Default.ArrowDropUp, "Nudge up", buttonSize, iconSize) { onNudge(0, -1) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            NudgeBtn(Icons.AutoMirrored.Filled.ArrowLeft, "Nudge left") { onNudge(-1, 0) }
-            Spacer(Modifier.width(24.dp))
-            NudgeBtn(Icons.AutoMirrored.Filled.ArrowRight, "Nudge right") { onNudge(1, 0) }
+            NudgeBtn(Icons.AutoMirrored.Filled.ArrowLeft, "Nudge left", buttonSize, iconSize) { onNudge(-1, 0) }
+            Spacer(Modifier.width(centerGap))
+            NudgeBtn(Icons.AutoMirrored.Filled.ArrowRight, "Nudge right", buttonSize, iconSize) { onNudge(1, 0) }
         }
-        NudgeBtn(Icons.Default.ArrowDropDown, "Nudge down") { onNudge(0, 1) }
+        NudgeBtn(Icons.Default.ArrowDropDown, "Nudge down", buttonSize, iconSize) { onNudge(0, 1) }
     }
 }
 
@@ -1067,17 +1070,23 @@ private fun DrawActionPad(
 }
 
 @Composable
-private fun NudgeBtn(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun NudgeBtn(
+    icon: ImageVector,
+    description: String,
+    buttonSize: androidx.compose.ui.unit.Dp = 36.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 24.dp,
+    onClick: () -> Unit
+) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(28.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .size(buttonSize)
+            .clip(RoundedCornerShape(7.dp))
             .background(StudioColors.PanelElevated)
-            .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
+            .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(7.dp))
             .clickable { onClick() }
     ) {
-        Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp), tint = StudioColors.TextPrimary)
+        Icon(icon, contentDescription = description, modifier = Modifier.size(iconSize), tint = StudioColors.TextPrimary)
     }
 }
 
@@ -1190,65 +1199,69 @@ private fun PortraitBottomDeck(
             }
         }
 
-        // Active colour + hex readout, placed between the colour line and DRAW/ERASE/PICK.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp)
-                .padding(bottom = 1.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Color(vm.canvasConfig.colorArgb))
-                    .border(2.dp, StudioColors.TextPrimary, RoundedCornerShape(5.dp))
-                    .clickable { onOpenColorPicker() }
-            )
-            Spacer(Modifier.width(8.dp))
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(StudioColors.PanelElevated)
-                    .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
-                    .clickable { onOpenColorPicker() }
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+        // Active colour + hex readout row, reusable both inline and beside the enlarged D-pad.
+        val activeColorRow: @Composable () -> Unit = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(bottom = 2.dp)
             ) {
-                Text(
-                    hexStr,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = StudioColors.TextPrimary,
-                    maxLines = 1
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color(vm.canvasConfig.colorArgb))
+                        .border(2.dp, StudioColors.TextPrimary, RoundedCornerShape(5.dp))
+                        .clickable { onOpenColorPicker() }
                 )
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(StudioColors.PanelElevated)
+                        .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
+                        .clickable { onOpenColorPicker() }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        hexStr,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = StudioColors.TextPrimary,
+                        maxLines = 1
+                    )
+                }
             }
         }
 
-        // Zone 4b: thumb cursor deck (Smart Cursor only) — DRAW/ERASE/PICK + compact D-pad.
-        // Top-aligned so DRAW/ERASE/PICK sit tight under the active colour row and the taller
-        // D-pad grows downward toward the tool dock instead of pushing the buttons down.
+        // Zone 4b: thumb cursor deck (Smart Cursor only) — pull the enlarged D-pad up flush
+        // under the palette swatch strip beside the active colour row and DRAW/ERASE/PICK.
         if (vm.canvasConfig.virtualCursor) {
             Row(
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
-                    .padding(top = 0.dp, bottom = 1.dp)
+                    .padding(top = 0.dp, bottom = 0.dp)
             ) {
-                DrawActionPad(
-                    drawOnLeft = vm.drawButtonsOnLeft,
-                    activeTool = vm.canvasConfig.tool,
-                    onSwapSide = onSwapSide,
-                    onDrawDown = onDrawDown,
-                    onDrawUp = onDrawUp,
-                    onEraseDown = onEraseDown,
-                    onEraseUp = onEraseUp,
-                    onPickTap = onPickTap
-                )
-                Spacer(Modifier.weight(1f))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    activeColorRow()
+                    DrawActionPad(
+                        drawOnLeft = vm.drawButtonsOnLeft,
+                        activeTool = vm.canvasConfig.tool,
+                        onSwapSide = onSwapSide,
+                        onDrawDown = onDrawDown,
+                        onDrawUp = onDrawUp,
+                        onEraseDown = onEraseDown,
+                        onEraseUp = onEraseUp,
+                        onPickTap = onPickTap
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -1278,9 +1291,18 @@ private fun PortraitBottomDeck(
                     }
                     ArrowNudgePad(
                         accentBorder = vm.selection.active && nudgeMovesSelection,
+                        buttonSize = 38.dp,
                         onNudge = onNudge
                     )
                 }
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                activeColorRow()
             }
         }
 
