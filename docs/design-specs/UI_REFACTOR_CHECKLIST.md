@@ -47,7 +47,16 @@ Spec: `.agents/rules/bitnib-ui-spec.md` + `docs/design-specs/01..06`
 - [x] Commit: `refactor(ui): phase 5 manual, update, and import dialogs`
 
 ## Phase 6 — Final Audit
-- [ ] Full `assembleDebug testDebugUnitTest`
-- [ ] `git diff --name-only 48337cc..HEAD` confirms zero read-only contract files touched
-- [ ] Unused imports / small-landscape clipping / no mockup placeholder text
-- [ ] Final checklist update committed
+- [x] Full `assembleDebug testDebugUnitTest` (122 tests, 0 failures)
+- [x] `git diff --name-only 48337cc..HEAD` confirms zero read-only contract files touched
+- [x] Unused imports cleaned (`StudioScreen`, `TopStudioBar`, `TimelineLayersSheet`, `FloatingMiniKeyboard`, `AiChatSheet`); no mockup placeholder text; no todo stubs
+- [x] Final checklist update committed
+
+## Notes / Trade-offs
+- v0.12.5 floating draggable `View ▾ | Grid ▾ | Symmetry ▾` pill bar was superseded by the spec's consolidated popovers (landscape top bar, portrait context strip); `StudioViewModel.modifiersBarOffset*` remain untouched in the read-only VM.
+- `DockedSidePanel` defaults to 220dp and keeps the drag-to-resize grip (clamped 180–320dp) so `setDockedPanelWidth`/`resetDockedPanelWidth` stay wired.
+- `DockedTimelinePanel` compact strip is fixed 44dp per spec; expanded height is still draggable/persisted (`timeline_expanded`, `timeline_panel_height_dp`).
+- `StudioMenuSheet`/`ProjectsSheet` real-data substitutions: Projects metadata shows real byte size + edited date (no fake dimensions/frame counts); Brush Library pattern tiles run `ditherGradient` against the live sprite palette (no hardcoded stamp presets).
+- Import dialog offers only engine-supported modes (Nearest / Bayer 4×4); Floyd–Steinberg is not in `ImageImporter`.
+- AI Apply bar: edits are applied live through MCP; `Undo`/`Redo` call `vm.undo()`/`vm.redo()` and `Apply to Canvas` accepts/dismisses the bar.
+- `AiSettingsSheet`/`McpBridgeSheet` already met the spec; only the model hint was neutralized and width handling verified.

@@ -179,7 +179,7 @@ fun AiSettingsContent(
                 value = draft.model,
                 onValueChange = { draft = draft.copy(model = it) },
                 label = { Text("Model") },
-                placeholder = { Text("gpt-4o-mini") },
+                placeholder = { Text("model-id", fontSize = 11.sp) },
                 singleLine = true,
                 textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
                 modifier = Modifier.fillMaxWidth()

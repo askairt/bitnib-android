@@ -194,11 +194,6 @@ fun AiChatContent(
         if (!enabled) miniShift = false
         layoutPrefs.edit().putBoolean("use_in_app_keyboard", enabled).apply()
     }
-    val clipboardText: () -> String? = {
-        val cm = pickContext.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        val clip = cm?.primaryClip
-        if (clip != null && clip.itemCount > 0) clip.getItemAt(0)?.coerceToText(pickContext)?.toString() else null
-    }
     val pickReferenceImage = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
