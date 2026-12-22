@@ -1,9 +1,12 @@
 package com.bitnib.studio.ui
 
 import android.graphics.Color as AndroidColor
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +42,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,9 +52,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -165,6 +176,36 @@ fun ColorStudioContent(
     var showSavePaletteDialog by remember { mutableStateOf(false) }
     var savePaletteName by remember { mutableStateOf("") }
 
+    // Hex + RGB inputs stay in sync with the HSV picker (typing a valid value drives HSV).
+    var hexInput by remember { mutableStateOf("") }
+    var rInput by remember { mutableStateOf("") }
+    var gInput by remember { mutableStateOf("") }
+    var bInput by remember { mutableStateOf("") }
+    val applyArgb: (Int) -> Unit = { argb ->
+        val hsv = FloatArray(3)
+        AndroidColor.colorToHSV(argb, hsv)
+        hue = hsv[0]
+        sat = hsv[1]
+        value = hsv[2]
+        alpha = ((argb ushr 24) and 0xFF) / 255f
+    }
+    LaunchedEffect(previewArgb) {
+        val rByte = (previewArgb ushr 16) and 0xFF
+        val gByte = (previewArgb ushr 8) and 0xFF
+        val bByte = previewArgb and 0xFF
+        hexInput = String.format(Locale.US, "#%02X%02X%02X", rByte, gByte, bByte)
+        rInput = rByte.toString()
+        gInput = gByte.toString()
+        bInput = bByte.toString()
+    }
+    var svSize by remember { mutableStateOf(IntSize.Zero) }
+    val updateSv: (Offset) -> Unit = { pos ->
+        if (svSize.width > 0 && svSize.height > 0) {
+            sat = (pos.x / svSize.width).coerceIn(0f, 1f)
+            value = 1f - (pos.y / svSize.height).coerceIn(0f, 1f)
+        }
+    }
+
     Column(
         modifier = modifier.verticalScroll(rememberScrollState())
     ) {
@@ -272,10 +313,111 @@ fun ColorStudioContent(
             }
 
             Spacer(Modifier.height(10.dp))
+            // HSV saturation/value field (2D) with handle.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(112.dp)
+                    .clip(StudioTokens.CardShape)
+                    .border(StudioTokens.FlatOutline, StudioColors.Border, StudioTokens.CardShape)
+                    .onSizeChanged { svSize = it }
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { updateSv(it) },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                updateSv(change.position)
+                            }
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures { updateSv(it) }
+                    }
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val hueColor = Color(AndroidColor.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+                    drawRect(brush = Brush.horizontalGradient(listOf(Color.White, hueColor)))
+                    drawRect(brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                    val cx = size.width * sat
+                    val cy = size.height * (1f - value)
+                    val center = Offset(cx.coerceIn(0f, size.width), cy.coerceIn(0f, size.height))
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        radius = 8.5.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = 7.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
             ColorSliderRow("H", "${hue.toInt()}°", hue / 360f) { hue = it * 360f }
-            ColorSliderRow("S", "${(sat * 100).toInt()}%", sat) { sat = it }
-            ColorSliderRow("V", "${(value * 100).toInt()}%", value) { value = it }
             ColorSliderRow("A", "${(alpha * 100).toInt()}%", alpha) { alpha = it }
+
+            Spacer(Modifier.height(6.dp))
+            // Hex + RGB inputs.
+            OutlinedTextField(
+                value = hexInput,
+                onValueChange = { raw ->
+                    val filtered = "#" + raw.uppercase(Locale.US)
+                        .filter { it in '0'..'9' || it in 'A'..'F' }
+                        .take(6)
+                    hexInput = filtered
+                    if (filtered.length == 7) {
+                        parseHexColor(filtered)?.let { applyArgb(it) }
+                    }
+                },
+                singleLine = true,
+                label = { Text("Hex", fontSize = 10.sp) },
+                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+            )
+            Spacer(Modifier.height(4.dp))
+            val curR = (previewArgb ushr 16) and 0xFF
+            val curG = (previewArgb ushr 8) and 0xFF
+            val curB = previewArgb and 0xFF
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val rgbFields = listOf(
+                    Triple("R", rInput, 16),
+                    Triple("G", gInput, 8),
+                    Triple("B", bInput, 0)
+                )
+                rgbFields.forEach { (label, valueText, shift) ->
+                    OutlinedTextField(
+                        value = valueText,
+                        onValueChange = { raw ->
+                            val digits = raw.filter(Char::isDigit).take(3)
+                            val channel = digits.toIntOrNull()?.coerceIn(0, 255)
+                            if (channel != null) {
+                                val argb = (0xFF shl 24) or
+                                    ((if (shift == 16) channel else curR) shl 16) or
+                                    ((if (shift == 8) channel else curG) shl 8) or
+                                    (if (shift == 0) channel else curB)
+                                applyArgb(argb)
+                            } else if (digits.isEmpty()) {
+                                when (shift) {
+                                    16 -> rInput = ""
+                                    8 -> gInput = ""
+                                    else -> bInput = ""
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        label = { Text(label, fontSize = 10.sp) },
+                        textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                        modifier = Modifier.weight(1f).height(52.dp)
+                    )
+                }
+            }
 
             Spacer(Modifier.height(8.dp))
             HorizontalDivider(color = StudioColors.Border)
@@ -446,14 +588,14 @@ fun ColorStudioContent(
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Import (.gpl/.hex/.pal)", fontSize = 10.sp, maxLines = 1)
+                    Text("Import Lospec", fontSize = 10.sp, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onExportPaletteGpl,
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Export .gpl", fontSize = 10.sp, maxLines = 1)
+                    Text("Export .GPL", fontSize = 10.sp, maxLines = 1)
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -539,4 +681,12 @@ private fun buildHueShiftedRamp(h: Float, s: Float, v: Float): IntArray {
         val nv = (v + step * 0.16f).coerceIn(0.12f, 1f)
         AndroidColor.HSVToColor(255, floatArrayOf(nh, ns, nv))
     }
+}
+
+/** Parses a 6-digit `#RRGGBB` colour into an opaque ARGB int, or null when incomplete/invalid. */
+private fun parseHexColor(text: String): Int? {
+    val clean = text.trim().removePrefix("#")
+    if (clean.length != 6) return null
+    val rgb = clean.toIntOrNull(16) ?: return null
+    return (0xFF shl 24) or rgb
 }

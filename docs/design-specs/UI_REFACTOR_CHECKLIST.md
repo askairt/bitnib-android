@@ -14,12 +14,12 @@ Spec: `.agents/rules/bitnib-ui-spec.md` + `docs/design-specs/01..06`
 - [x] Commit: `refactor(ui): phase 1 workspace shell and theme tokens`
 
 ## Phase 2 — Sidebar, Color Picker & Timeline
-- [ ] `DockedSidePanel.kt` — 220dp right panel, 48dp tabs, scrollable palette grid, sticky footer brush sizes + L·F badge, 32dp layer rows with opacity/blend
-- [ ] `DockedTimelinePanel.kt` — collapsible 44dp strip under top bar + expand button
-- [ ] `TimelineLayersSheet.kt` — cel matrix, Ghost/onion, FPS, + / Dup / Del
-- [ ] `ColorPickerSheet.kt` — HSV field, Hue slider, Hex/RGB inputs, palette import/export (Lospec/GPL)
-- [ ] Verify: `assembleDebug`
-- [ ] Commit: `refactor(ui): phase 2 sidebar, color picker, and timeline`
+- [x] `DockedSidePanel.kt` — 220dp right panel, 48dp tabs, scrollable palette grid, sticky footer brush sizes + L·F badge, 32dp layer rows with opacity/blend
+- [x] `DockedTimelinePanel.kt` — collapsible 44dp strip under top bar + expand button
+- [x] `TimelineLayersSheet.kt` — cel matrix, Ghost/onion, FPS, + / Dup / Del
+- [x] `ColorPickerSheet.kt` — HSV field, Hue slider, Hex/RGB inputs, palette import/export (Lospec/GPL)
+- [x] Verify: `assembleDebug`
+- [x] Commit: `refactor(ui): phase 2 sidebar, color picker, and timeline`
 
 ## Phase 3 — Studio Menu, Projects & Asset Tools
 - [ ] `StudioMenuSheet.kt` — grouped FILE / CANVAS / APP, 280dp

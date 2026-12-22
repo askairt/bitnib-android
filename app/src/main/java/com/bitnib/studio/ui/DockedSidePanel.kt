@@ -24,14 +24,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -79,16 +85,13 @@ fun DockedSidePanel(
     onOpenTimeline: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Per-tab default width; a user drag overrides it until double-tapped back to auto.
+    // Default 220dp right panel (spec). A user drag can widen it further (persisted); double-tap
+    // the edge handle resets back to the 220dp default.
     val density = LocalDensity.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp / StudioColors.uiScale
-    val defaultWidthDp = if (selectedTab == DOCKED_TAB_AI || selectedTab == DOCKED_TAB_LAYERS) {
-        minOf(296f, screenWidthDp * 0.55f)
-    } else {
-        232f
-    }
+    val defaultWidthDp = StudioTokens.SidebarWidth.value
     val minWidthDp = 180f
-    val maxWidthDp = maxOf(minWidthDp, minOf(screenWidthDp * 0.66f, 640f))
+    val maxWidthDp = maxOf(minWidthDp, minOf(screenWidthDp * 0.55f, 320f))
     val panelWidthDp = (if (vm.dockedPanelWidthDp > 0f) vm.dockedPanelWidthDp else defaultWidthDp)
         .coerceIn(minWidthDp, maxWidthDp)
     val latestPanelWidthDp by rememberUpdatedState(panelWidthDp)
@@ -139,39 +142,54 @@ fun DockedSidePanel(
             .border(1.dp, StudioColors.Border)
             .padding(8.dp)
     ) {
-        // Tab bar
+        // 48dp tab bar: Palette | Layers | Preview | AI with active accent + bottom indicator.
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxWidth()
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(StudioTokens.TabHeight)
         ) {
-            listOf("Palette", "Layers", "Preview", "AI").forEachIndexed { idx, label ->
+            val tabs = listOf(
+                Triple("Palette", Icons.Default.Palette, StudioColors.AccentPrimary),
+                Triple("Layers", Icons.Default.Layers, StudioColors.AccentMcp),
+                Triple("Preview", Icons.Default.Visibility, StudioColors.AccentMcp),
+                Triple("AI", Icons.Default.AutoAwesome, StudioColors.AccentPrimary)
+            )
+            tabs.forEachIndexed { idx, (label, icon, accent) ->
                 val active = selectedTab == idx
-                Box(
-                    contentAlignment = Alignment.Center,
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (active) StudioColors.AccentPrimary.copy(alpha = 0.18f) else StudioColors.PanelElevated)
+                        .fillMaxHeight()
+                        .background(if (active) accent.copy(alpha = 0.16f) else Color.Transparent)
                         .border(
-                            1.dp,
-                            if (active) StudioColors.AccentPrimary else StudioColors.Border,
-                            RoundedCornerShape(6.dp)
+                            StudioTokens.FlatOutline,
+                            if (active) accent.copy(alpha = 0.5f) else StudioColors.Border,
+                            RoundedCornerShape(StudioTokens.CornerRadius)
                         )
                         .clickable { onSelectTab(idx) }
-                        .padding(vertical = 5.dp)
                 ) {
+                    Icon(
+                        icon,
+                        contentDescription = label,
+                        tint = if (active) accent else StudioColors.TextMuted,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         label,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (active) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                        fontSize = 9.5.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (active) accent else StudioColors.TextMuted,
                         maxLines = 1
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         when (selectedTab) {
             DOCKED_TAB_PALETTE -> DockedPaletteTab(
@@ -181,14 +199,10 @@ fun DockedSidePanel(
                 onOpenTimeline = onOpenTimeline,
                 modifier = Modifier.weight(1f)
             )
-            DOCKED_TAB_LAYERS -> TimelineLayersContent(
+            DOCKED_TAB_LAYERS -> DockedLayersTab(
                 vm = vm,
-                onDone = {},
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp),
-                showCollapseButton = false
+                onOpenTimeline = onOpenTimeline,
+                modifier = Modifier.weight(1f)
             )
             DOCKED_TAB_PREVIEW -> DockedPreviewTab(vm = vm, modifier = Modifier.weight(1f))
             else -> AiSidebarPanel(
@@ -333,12 +347,212 @@ private fun DockedPaletteTab(
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    "L${vm.spriteInfo.activeLayer + 1}·F${vm.spriteInfo.activeFrame + 1}/${vm.spriteInfo.frameCount}",
+                    "L${vm.spriteInfo.activeLayer + 1} · F${vm.spriteInfo.activeFrame + 1}/${vm.spriteInfo.frameCount}",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = StudioColors.TextPrimary
                 )
             }
+        }
+    }
+}
+
+/**
+ * Sidebar Layers tab: opacity slider + blend-mode dropdown for the active layer, a 32dp-row
+ * layer stack (visibility / lock / selection), "+ Add Layer" and a Timeline shortcut.
+ */
+@Composable
+private fun DockedLayersTab(
+    vm: StudioViewModel,
+    onOpenTimeline: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val info = vm.spriteInfo
+    val activeLayer = info.layers.getOrNull(info.activeLayer)
+    val blendModes = listOf(
+        0 to "Normal",
+        1 to "Multiply",
+        2 to "Screen",
+        3 to "Overlay",
+        4 to "Darken",
+        5 to "Lighten",
+        14 to "Add"
+    )
+    var blendExpanded by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = modifier.fillMaxWidth()) {
+        if (activeLayer != null) {
+            val blendLabel = blendModes.firstOrNull { it.first == activeLayer.blendMode }?.second ?: "Normal"
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(StudioTokens.CardShape)
+                    .background(StudioColors.PanelElevated)
+                    .border(StudioTokens.FlatOutline, StudioColors.Border, StudioTokens.CardShape)
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "Opacity ${((activeLayer.opacity / 255f) * 100).toInt()}%",
+                        fontSize = 10.5.sp,
+                        color = StudioColors.TextMuted,
+                        maxLines = 1
+                    )
+                    Box {
+                        Text(
+                            "$blendLabel ▾",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = StudioColors.TextPrimary,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
+                                .clickable { blendExpanded = true }
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                        DropdownMenu(
+                            expanded = blendExpanded,
+                            onDismissRequest = { blendExpanded = false },
+                            containerColor = StudioColors.Panel
+                        ) {
+                            blendModes.forEach { (modeId, label) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            label,
+                                            fontSize = 12.sp,
+                                            color = if (activeLayer.blendMode == modeId) StudioColors.AccentPrimary
+                                            else StudioColors.TextPrimary
+                                        )
+                                    },
+                                    onClick = {
+                                        vm.setLayerBlendMode(activeLayer.index, modeId)
+                                        blendExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                Slider(
+                    value = activeLayer.opacity / 255f,
+                    onValueChange = { f ->
+                        vm.setLayerOpacity(activeLayer.index, (f * 255f).toInt().coerceIn(0, 255))
+                    },
+                    colors = androidx.compose.material3.SliderDefaults.colors(
+                        thumbColor = StudioColors.AccentPrimary,
+                        activeTrackColor = StudioColors.AccentPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(28.dp)
+                )
+            }
+        }
+
+        // 32dp layer rows (top layer first).
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+        ) {
+            info.layers.indices.reversed().forEach { layerIndex ->
+                val layer = info.layers[layerIndex]
+                val active = layer.index == info.activeLayer
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(StudioTokens.LayerRowHeight)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (active) StudioColors.AccentMcp.copy(alpha = 0.16f) else Color.Transparent)
+                        .border(
+                            StudioTokens.FlatOutline,
+                            if (active) StudioColors.AccentMcp.copy(alpha = 0.5f) else StudioColors.Border,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .clickable { vm.selectLayer(layer.index) }
+                        .padding(start = (4 + layer.childLevel * 6).dp, end = 2.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clickable { vm.toggleLayerVisibility(layer.index) }
+                    ) {
+                        Icon(
+                            imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                            contentDescription = "Toggle Visibility",
+                            tint = if (layer.visible) StudioColors.TextPrimary else StudioColors.TextMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clickable { vm.toggleLayerLocked(layer.index) }
+                    ) {
+                        Icon(
+                            imageVector = if (layer.locked) Icons.Default.Lock else Icons.Default.LockOpen,
+                            contentDescription = "Toggle Lock",
+                            tint = if (layer.locked) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                    Text(
+                        layer.name,
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        color = if (active) StudioColors.AccentMcp else StudioColors.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        OutlinedButton(
+            onClick = { vm.addLayer() },
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Add Layer", fontSize = 11.sp, maxLines = 1)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(StudioColors.PanelElevated)
+                .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
+                .clickable { onOpenTimeline() }
+                .padding(vertical = 6.dp)
+        ) {
+            Icon(
+                Icons.Default.Layers,
+                contentDescription = "Timeline & Layers",
+                tint = StudioColors.TextPrimary,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                "Timeline · L${info.activeLayer + 1} · F${info.activeFrame + 1}/${info.frameCount}",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = StudioColors.TextPrimary,
+                maxLines = 1
+            )
         }
     }
 }

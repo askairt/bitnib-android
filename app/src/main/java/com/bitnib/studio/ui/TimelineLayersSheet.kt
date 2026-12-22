@@ -159,6 +159,7 @@ fun TimelineLayersContent(
     var renameDraft by remember { mutableStateOf("") }
     var showAddTagDialog by remember { mutableStateOf(false) }
     var showNestMenu by remember { mutableStateOf(false) }
+    val fps = (1000 / (activeFrameObj?.durationMs ?: 100).coerceAtLeast(1)).coerceIn(1, 60)
 
     val blendModes = listOf(
         0 to "Normal",
@@ -182,13 +183,30 @@ fun TimelineLayersContent(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(
-                        "Timeline (${info.layerCount}L × ${info.frameCount}F)",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp
-                    )
+                    Column {
+                        Text(
+                            "Animation Timeline",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            "${info.frameCount} Frames · $fps FPS · ${info.layerCount} Layers",
+                            fontSize = 10.sp,
+                            color = StudioColors.TextMuted
+                        )
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    ModifierDropdownPill("$fps FPS", false, compact = true) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf(6, 8, 12, 24, 30).forEach { f ->
+                                QuickTogglePill("${f}F", fps == f) {
+                                    val dur = (1000 / f).coerceAtLeast(20)
+                                    info.frames.forEach { fr -> vm.setFrameDuration(fr.index, dur) }
+                                }
+                            }
+                        }
+                    }
                     FilterChip(
                         selected = vm.canvasConfig.onionMode > 0,
                         onClick = { vm.cycleOnionMode() },
