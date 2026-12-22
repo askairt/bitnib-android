@@ -480,4 +480,40 @@ class McpToolAgentTest {
         assertFalse(McpToolAgent.isTransientNetworkError(OpenAiException("Rate limited or out of credits (HTTP 429)")))
         assertFalse(McpToolAgent.isTransientNetworkError(OpenAiException("Provider returned a non-JSON response")))
     }
+
+    @Test
+    fun referenceImageIsAttachedWithPromptGuidance() = runBlocking {
+        val client = ScriptedClient(
+            listOf(ChatResponse("Done", emptyList(), "stop", TokenUsage(1, 1, 2)))
+        )
+        val agent = McpToolAgent(client, protocol(FakeTarget()), settings())
+        agent.run(
+            history = emptyList(),
+            userPrompt = "turn this photo into a 32x32 sprite",
+            referencePngBase64 = "REFBASE64"
+        )
+
+        val request = client.requests.first()
+        val system = request.messages.first().content!!
+        assertTrue(system.contains("Reference image workflow"))
+        assertTrue(system.contains("render_procedural_animation"))
+        val userMsg = request.messages.last()
+        assertEquals("user", userMsg.role)
+        assertEquals("REFBASE64", userMsg.referenceImageBase64Png)
+        assertTrue(userMsg.content!!.contains("turn this photo into a 32x32 sprite"))
+        assertTrue(userMsg.content!!.contains("reference image is attached"))
+    }
+
+    @Test
+    fun withoutReferenceImageNoReferenceGuidanceIsInjected() = runBlocking {
+        val client = ScriptedClient(
+            listOf(ChatResponse("Done", emptyList(), "stop", TokenUsage(1, 1, 2)))
+        )
+        val agent = McpToolAgent(client, protocol(FakeTarget()), settings())
+        agent.run(history = emptyList(), userPrompt = "draw a slime")
+        val request = client.requests.first()
+        assertFalse(request.messages.first().content!!.contains("Reference image workflow"))
+        assertNull(request.messages.last().referenceImageBase64Png)
+        assertEquals("draw a slime", request.messages.last().content)
+    }
 }

@@ -1,6 +1,12 @@
 package com.bitnib.studio.ui
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +16,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -30,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -58,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +78,10 @@ import com.bitnib.studio.ai.AiChatViewModel
 import com.bitnib.studio.ai.AiVerbosity
 import com.bitnib.studio.ai.ChatMessage
 import com.bitnib.studio.ai.ChatRole
+import com.bitnib.studio.ai.TokenUsageFormatter
 import com.bitnib.studio.ai.ThinkingTextFormatter
+import java.io.ByteArrayOutputStream
+import kotlin.math.roundToInt
 import com.bitnib.studio.ai.ToolCallRecord
 import com.bitnib.studio.ai.ToolCallStatus
 
@@ -136,6 +149,7 @@ fun AiSidebarPanel(
  * streaming message list with thinking blocks and tool chips, error bar, composer, starter chips
  * and keep-screen-on while a run is active. No modal scrim so it can live inside a sidebar.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiChatContent(
     chatVm: AiChatViewModel,
@@ -145,6 +159,31 @@ fun AiChatContent(
 ) {
     var input by remember { mutableStateOf("") }
     var attachCanvas by remember { mutableStateOf(false) }
+    var referenceImageBase64 by remember { mutableStateOf<String?>(null) }
+    var referencePreviewBytes by remember { mutableStateOf<ByteArray?>(null) }
+    val pickContext = LocalContext.current
+    val pickReferenceImage = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val b64 = encodeReferenceImageBase64(pickContext, uri)
+            if (b64 != null) {
+                referenceImageBase64 = b64
+                referencePreviewBytes = runCatching {
+                    java.util.Base64.getDecoder().decode(b64)
+                }.getOrNull()
+            }
+        }
+    }
+    val launchReferencePicker: () -> Unit = {
+        pickReferenceImage.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+    val clearReferenceImage: () -> Unit = {
+        referenceImageBase64 = null
+        referencePreviewBytes = null
+    }
 
     val listState = rememberLazyListState()
     val messages = chatVm.messages
@@ -248,20 +287,24 @@ fun AiChatContent(
                 }
             }
 
-            // Token counter
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            // Token counter: FlowRow wraps the PRO badge / tool label to a second line when the
+            // sidebar is narrow instead of crushing them character-by-character.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = if (compact) 0.dp else 2.dp, bottom = if (compact) 3.dp else 6.dp)
             ) {
                 Text(
-                    "in ${usage.promptTokens} / out ${usage.completionTokens} / total ${usage.totalTokens} tok",
+                    TokenUsageFormatter.format(usage),
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
-                    color = StudioColors.TextMuted
+                    color = StudioColors.TextMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.weight(1f))
                 if (chatVm.settings.proMode) {
                     Text(
                         "PRO",
@@ -269,17 +312,20 @@ fun AiChatContent(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.6.sp,
                         color = StudioColors.AccentPrimary,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
                             .background(StudioColors.AccentPrimary.copy(alpha = 0.18f))
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
                 }
                 Text(
                     if (chatVm.settings.compactToolSet && !chatVm.settings.proMode) "compact tools" else "full tools",
                     fontSize = 10.sp,
-                    color = StudioColors.TextMuted
+                    color = StudioColors.TextMuted,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -403,7 +449,12 @@ fun AiChatContent(
                                 } else {
                                     val text = input
                                     input = ""
-                                    chatVm.send(text, attachCanvasPng = attachCanvas)
+                                    chatVm.send(
+                                        text,
+                                        attachCanvasPng = attachCanvas,
+                                        referenceImageBase64 = referenceImageBase64
+                                    )
+                                    clearReferenceImage()
                                 }
                             }
                     ) {
@@ -438,6 +489,23 @@ fun AiChatContent(
                             Icons.Default.Image,
                             contentDescription = if (attachCanvas) "Canvas PNG attached" else "Attach canvas PNG",
                             tint = if (attachCanvas) StudioColors.AccentMcp else StudioColors.TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    val hasReference = referenceImageBase64 != null
+                    IconButton(
+                        onClick = { if (hasReference) clearReferenceImage() else launchReferencePicker() },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (hasReference) StudioColors.AccentPrimary.copy(alpha = 0.18f) else StudioColors.PanelElevated
+                            )
+                    ) {
+                        Icon(
+                            Icons.Default.AddPhotoAlternate,
+                            contentDescription = if (hasReference) "Reference image attached (tap to clear)" else "Attach reference image",
+                            tint = if (hasReference) StudioColors.AccentPrimary else StudioColors.TextMuted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -477,6 +545,43 @@ fun AiChatContent(
                             if (attachCanvas) "Canvas PNG attached" else "Attach canvas PNG",
                             fontSize = 11.sp,
                             color = if (attachCanvas) StudioColors.AccentMcp else StudioColors.TextMuted
+                        )
+                    }
+                    // Reference image upload: sent to vision models as an extra image_url part.
+                    val hasReference = referenceImageBase64 != null
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (hasReference) StudioColors.AccentPrimary.copy(alpha = 0.16f)
+                                else StudioColors.PanelElevated
+                            )
+                            .border(
+                                1.dp,
+                                if (hasReference) StudioColors.AccentPrimary else StudioColors.Border,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                if (hasReference) clearReferenceImage() else launchReferencePicker()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        referencePreviewBytes?.let { bytes ->
+                            PixelPreview(bytes, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Icon(
+                            Icons.Default.AddPhotoAlternate,
+                            contentDescription = null,
+                            tint = if (hasReference) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (hasReference) "Reference attached ✕" else "Attach image",
+                            fontSize = 11.sp,
+                            color = if (hasReference) StudioColors.AccentPrimary else StudioColors.TextMuted
                         )
                     }
                     if (messages.isNotEmpty()) {
@@ -568,6 +673,16 @@ private fun ChatBubble(
             msg.pngBytes?.let { bytes ->
                 Spacer(Modifier.height(2.dp))
                 PixelPreview(bytes, Modifier.size(96.dp))
+            }
+            msg.refPngBytes?.let { bytes ->
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("REF", fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = StudioColors.TextMuted)
+                    PixelPreview(bytes, Modifier.size(64.dp))
+                }
             }
             if (msg.toolCalls.isNotEmpty()) {
                 ToolCallSection(msg.toolCalls, defaultExpanded = verbosity == AiVerbosity.VERBOSE)
@@ -817,3 +932,29 @@ private fun PixelPreview(bytes: ByteArray, modifier: Modifier = Modifier) {
         )
     }
 }
+
+/**
+ * Decodes a picked gallery image into a downscaled PNG base64 string (max [maxDim] px on the
+ * longest edge) so the AI vision payload stays small and predictable.
+ */
+private fun encodeReferenceImageBase64(context: Context, uri: Uri, maxDim: Int = 512): String? =
+    runCatching {
+        val source = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it)
+        } ?: return null
+        val longest = maxOf(source.width, source.height).coerceAtLeast(1)
+        val scale = minOf(1f, maxDim.toFloat() / longest)
+        val scaled: Bitmap = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * scale).roundToInt().coerceAtLeast(1),
+                (source.height * scale).roundToInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            source
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+        java.util.Base64.getEncoder().encodeToString(out.toByteArray())
+    }.getOrNull()

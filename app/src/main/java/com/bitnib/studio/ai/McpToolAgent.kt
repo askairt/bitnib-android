@@ -48,7 +48,7 @@ class McpToolAgent(
         )
     }
 
-    fun buildSystemPrompt(): String {
+    fun buildSystemPrompt(hasReferenceImage: Boolean = false): String {
         val canvasContext = buildCanvasContextSummary(protocol)
         return buildString {
             appendLine("You are Bitnib AI, an expert pixel artist driving Bitnib 2D's live canvas on Android through Bitnib MCP tools.")
@@ -58,6 +58,10 @@ class McpToolAgent(
             appendLine("- Call `export_png` to visually verify the result before you finish.")
             appendLine("- Only call the provided tools with valid arguments; never invent tool names.")
             appendLine("- Response style: ${settings.verbosity.promptInstruction}")
+            if (hasReferenceImage) {
+                appendLine()
+                appendLine(REFERENCE_IMAGE_GUIDE)
+            }
             if (settings.proMode) {
                 appendLine()
                 appendLine(PRO_MODE_GUIDE)
@@ -82,16 +86,18 @@ class McpToolAgent(
         history: List<ChatMessage> = emptyList(),
         userPrompt: String,
         attachedPngBase64: String? = null,
+        referencePngBase64: String? = null,
         onEvent: (AgentEvent) -> Unit = {}
     ): AgentRunResult {
         val cleanSettings = settings.sanitized()
+        val hasReference = !referencePngBase64.isNullOrBlank()
         val effectiveMaxToolSteps = if (cleanSettings.proMode) {
             maxOf(cleanSettings.maxToolSteps, PRO_MODE_MIN_TOOL_STEPS)
         } else {
             cleanSettings.maxToolSteps
         }
         val messages = ArrayList<OpenAiMessage>()
-        messages.add(OpenAiMessage.system(buildSystemPrompt()))
+        messages.add(OpenAiMessage.system(buildSystemPrompt(hasReferenceImage = hasReference)))
         for (msg in history) {
             when (msg.role) {
                 ChatRole.USER -> if (msg.text.isNotBlank()) {
@@ -103,7 +109,12 @@ class McpToolAgent(
                 ChatRole.SYSTEM -> Unit
             }
         }
-        messages.add(OpenAiMessage.user(userPrompt, attachedPngBase64))
+        val userMessageText = if (hasReference) {
+            "$userPrompt\n\n[A reference image is attached to this message — use it as the visual source for the pixel art.]"
+        } else {
+            userPrompt
+        }
+        messages.add(OpenAiMessage.user(userMessageText, attachedPngBase64, referencePngBase64))
 
         val assistantTurns = ArrayList<String>()
         val reasoningTurns = ArrayList<String>()
@@ -362,6 +373,12 @@ class McpToolAgent(
             if (TRANSIENT_NETWORK_MARKERS.any { message.contains(it) }) return true
             return EOF_PATTERN.containsMatchIn(message)
         }
+
+        const val REFERENCE_IMAGE_GUIDE: String = """Reference image workflow:
+- A user-uploaded reference image is attached to this message. Study its silhouette, proportions, key shapes and dominant colors before drawing anything.
+- Pick the smallest canvas that still reads well (16×16/32×32 for icons, 32×32/64×64 for characters, 64×64+ for scenes) and a compact 6–16 color hue-shifted palette sampled from the reference.
+- Prefer `render_procedural_animation` for characters, props and layered scenes (ovals/capsules/curves, outline, shadow, layers); use `draw_grid` when you need exact hand-placed pixel control.
+- After drawing, call `export_png` and compare the result against the reference: fix silhouette, palette and edge/proportion issues in one clean pass before finishing. Do not claim features you did not actually draw."""
 
         const val PRO_MODE_GUIDE: String = """Pro Mode workflow:
 1. Plan before drawing: pick a hue-shifted palette, a readable silhouette, and a layer stack (background / body / details) up front.

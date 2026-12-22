@@ -143,6 +143,7 @@ fun StudioScreen(
     var showMcpSheet by remember { mutableStateOf(false) }
     var showAiSidebar by remember { mutableStateOf(false) }
     var showColorSidebar by remember { mutableStateOf(false) }
+    var canvasBoxSize by remember { mutableStateOf(IntSize.Zero) }
     var dockedPanelTab by remember { mutableIntStateOf(DOCKED_TAB_PALETTE) }
     val appContext = LocalContext.current
     val aiChatVm = remember { AiChatViewModel() }
@@ -269,7 +270,7 @@ fun StudioScreen(
             if (isWideWorkspace && vm.selection.active) {
                 SelectionActionBar(vm = vm)
             }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { canvasBoxSize = it }) {
                 AndroidView(
                     factory = { ctx ->
                         PixelCanvasView(
@@ -392,9 +393,9 @@ fun StudioScreen(
                 // of the workspace (portrait sits below the floating telemetry pill).
                 FloatingModifiersPillBar(
                     vm = vm,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = if (isWideWorkspace) 8.dp else 46.dp)
+                    containerSize = canvasBoxSize,
+                    isWideWorkspace = isWideWorkspace,
+                    modifier = Modifier.align(Alignment.TopStart)
                 )
 
                 // Top-left coordinate & mode pill (portrait; landscape shows it in the top bar)

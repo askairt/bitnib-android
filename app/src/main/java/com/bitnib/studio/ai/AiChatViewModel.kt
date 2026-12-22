@@ -124,7 +124,11 @@ class AiChatViewModel {
         }
     }
 
-    fun send(rawText: String, attachCanvasPng: Boolean = false) {
+    fun send(
+        rawText: String,
+        attachCanvasPng: Boolean = false,
+        referenceImageBase64: String? = null
+    ) {
         val prompt = rawText.trim()
         if (prompt.isEmpty() || isRunning) return
         errorMessage = null
@@ -140,7 +144,14 @@ class AiChatViewModel {
         }
 
         val history = messages.filter { !it.isPending && !it.isError && it.text.isNotBlank() }
-        val userMsg = ChatMessage(id = newId(), role = ChatRole.USER, text = prompt)
+        val refBase64 = referenceImageBase64?.takeIf { it.isNotBlank() }
+        val refBytes = refBase64?.let { decodeBase64(it) }
+        val userMsg = ChatMessage(
+            id = newId(),
+            role = ChatRole.USER,
+            text = prompt,
+            refPngBytes = refBytes
+        )
         val pending = ChatMessage(id = newId(), role = ChatRole.ASSISTANT, text = "", isPending = true)
         messages = messages + userMsg + pending
         isRunning = true
@@ -170,6 +181,7 @@ class AiChatViewModel {
                     history = history,
                     userPrompt = prompt,
                     attachedPngBase64 = canvasPng,
+                    referencePngBase64 = refBase64,
                     onEvent = { event -> handleEvent(event, pending.id, usageAtStart, streamBuffer) }
                 )
                 pump.cancel()

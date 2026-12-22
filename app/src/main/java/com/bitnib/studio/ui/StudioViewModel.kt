@@ -79,6 +79,16 @@ class StudioViewModel {
     var timelinePanelHeightDp by mutableStateOf(0f)
         private set
 
+    /** Restored Timeline mode: false = compact strip, true = full cel matrix. */
+    var timelineExpanded by mutableStateOf(false)
+        private set
+
+    /** Floating View/Grid/Symmetry pill bar offset in dp; -1f = default top-center. */
+    var modifiersBarOffsetX by mutableStateOf(-1f)
+        private set
+    var modifiersBarOffsetY by mutableStateOf(-1f)
+        private set
+
     private var layoutPrefs: SharedPreferences? = null
 
     var referenceBitmap by mutableStateOf<Bitmap?>(null)
@@ -152,6 +162,10 @@ class StudioViewModel {
         const val KEY_DOCKED_PANEL_WIDTH = "docked_panel_width_dp"
         const val KEY_SHOW_TOOL_TRAY = "show_tool_tray"
         const val KEY_TIMELINE_PANEL_HEIGHT = "timeline_panel_height_dp"
+        const val KEY_TIMELINE_EXPANDED = "timeline_expanded"
+        const val KEY_MODIFIERS_BAR_X = "modifiers_bar_x"
+        const val KEY_MODIFIERS_BAR_Y = "modifiers_bar_y"
+        const val TIMELINE_EXPANDED_THRESHOLD_DP = 208f
     }
 
     val hasUpdateAvailable: Boolean
@@ -382,6 +396,9 @@ class StudioViewModel {
         dockedPanelWidthDp = prefs.getFloat(KEY_DOCKED_PANEL_WIDTH, 0f)
         showToolTray = prefs.getBoolean(KEY_SHOW_TOOL_TRAY, false)
         timelinePanelHeightDp = prefs.getFloat(KEY_TIMELINE_PANEL_HEIGHT, 0f)
+        timelineExpanded = prefs.getBoolean(KEY_TIMELINE_EXPANDED, false)
+        modifiersBarOffsetX = prefs.getFloat(KEY_MODIFIERS_BAR_X, -1f)
+        modifiersBarOffsetY = prefs.getFloat(KEY_MODIFIERS_BAR_Y, -1f)
     }
 
     private fun saveLayoutPrefs() {
@@ -390,6 +407,9 @@ class StudioViewModel {
             .putFloat(KEY_DOCKED_PANEL_WIDTH, dockedPanelWidthDp)
             .putBoolean(KEY_SHOW_TOOL_TRAY, showToolTray)
             .putFloat(KEY_TIMELINE_PANEL_HEIGHT, timelinePanelHeightDp)
+            .putBoolean(KEY_TIMELINE_EXPANDED, timelineExpanded)
+            .putFloat(KEY_MODIFIERS_BAR_X, modifiersBarOffsetX)
+            .putFloat(KEY_MODIFIERS_BAR_Y, modifiersBarOffsetY)
             .apply()
     }
 
@@ -426,11 +446,25 @@ class StudioViewModel {
 
     fun setTimelinePanelHeight(heightDp: Float) {
         timelinePanelHeightDp = heightDp
+        timelineExpanded = heightDp >= TIMELINE_EXPANDED_THRESHOLD_DP
         saveLayoutPrefs()
     }
 
+    /** Resets to the automatic height for the current compact/expanded mode. */
     fun resetTimelinePanelHeight() {
         timelinePanelHeightDp = 0f
+        saveLayoutPrefs()
+    }
+
+    fun setModifiersBarOffset(xDp: Float, yDp: Float) {
+        modifiersBarOffsetX = xDp
+        modifiersBarOffsetY = yDp
+        saveLayoutPrefs()
+    }
+
+    fun resetModifiersBarOffset() {
+        modifiersBarOffsetX = -1f
+        modifiersBarOffsetY = -1f
         saveLayoutPrefs()
     }
 

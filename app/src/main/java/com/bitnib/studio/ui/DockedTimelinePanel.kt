@@ -43,14 +43,18 @@ internal fun DockedTimelinePanel(
 ) {
     val density = LocalDensity.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp / StudioColors.uiScale
-    // Short landscape screens get the slim strip by default; tall portrait gets a little more.
-    val defaultHeightDp = if (screenHeightDp >= 700f) 170f else 140f
+    // Compact/expanded mode is persisted (vm.timelineExpanded) and flipped by the drag handle
+    // when the height crosses the 208dp threshold.
+    val expandedDetail = vm.timelineExpanded
+    val defaultHeightDp = if (expandedDetail) {
+        if (screenHeightDp >= 700f) 250f else 225f
+    } else {
+        if (screenHeightDp >= 700f) 170f else 140f
+    }
     val minHeightDp = 112f
     val maxHeightDp = maxOf(minHeightDp, screenHeightDp * 0.58f)
     val heightDp = (if (vm.timelinePanelHeightDp > 0f) vm.timelinePanelHeightDp else defaultHeightDp)
         .coerceIn(minHeightDp, maxHeightDp)
-    // Below this height only the slim strip shows; dragging taller reveals the full cel matrix.
-    val expandedDetail = heightDp >= 208f
     val latestHeightDp by rememberUpdatedState(heightDp)
     var resizing by remember { mutableStateOf(false) }
 

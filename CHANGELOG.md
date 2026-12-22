@@ -2,6 +2,23 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.12.5] - 2026-12-22 (AI Reference Image Upload, Token Row Fix, Draggable Pill Bar & Timeline Persistence)
+
+### Added
+- **AI Chat — Attach Reference Image (`AiChatSheet.kt`, `AiChatViewModel.kt`, `McpToolAgent.kt`, `OpenAiCompatClient.kt`)**:
+  - New **`Attach image`** chip in the AI composer (and an icon button in compact landscape mode) launches the Android photo picker, downscales the picked photo to ≤512px and attaches it to the next message as a second OpenAI `image_url` image part captioned `Reference image to convert into pixel art:`. Works alongside `Attach canvas PNG` (text + canvas image + reference image in one multimodal message).
+  - The user bubble shows a small `REF` thumbnail of the uploaded reference; the image is cleared after sending.
+  - **Prompt guidance**: when a reference image is attached, `McpToolAgent` appends a `Reference image workflow` guide to the system prompt (study silhouette/proportions/palette, pick the smallest canvas, build a 6–16 color hue-shifted palette, prefer `render_procedural_animation` or `draw_grid`, verify with `export_png` and fix in one pass) and notes the attachment in the user message.
+- **Draggable `View ▾ | Grid ▾ | Symmetry ▾` Pill Bar (`FloatingPanels.kt`, `StudioViewModel.kt`)**:
+  - Leading grip pill drags the floating modifier bar anywhere inside the canvas workspace (clamped to workspace bounds); double-tap the grip snaps back to the default top-center position. Dropdown popovers stay anchored to their pill wherever the bar sits, and the dp offset is persisted in `bitnib_prefs` (`modifiers_bar_x`, `modifiers_bar_y`).
+- **Persisted Timeline Mode (`StudioViewModel.kt`, `DockedTimelinePanel.kt`)**:
+  - Timeline `expanded` (full cel matrix) vs `compact` (slim strip) mode is now stored in `bitnib_prefs` (`timeline_expanded`) alongside the dragged height, so reopening the Timeline dock (even after an app restart) restores the exact compact/expanded state and height. Double-tap reset uses the automatic height for the current mode.
+
+### Fixed
+- **AI Chat Token Usage Row Overflow (`AiChatSheet.kt`, `TokenUsageFormatter.kt`)**:
+  - The token counter row is now a `FlowRow` that wraps the `PRO` badge / `full tools` label onto a second line on narrow portrait sidebars instead of crushing them into a vertical one-character column; token counts ≥ 10 000 are compacted (`152679` → `152.7k`), and every chip uses `maxLines = 1, softWrap = false` with ellipsis on the token text.
+- Unit tests: `TokenUsageFormatterTest` (3) and `ReferenceImagePayloadTest` (3) plus reference-image agent tests in `McpToolAgentTest` (2) — **114 tests, 0 failures**.
+
 ## [0.12.0] - 2026-12-22 (Hybrid Landscape/Portrait Workspace Overhaul)
 
 ### Added

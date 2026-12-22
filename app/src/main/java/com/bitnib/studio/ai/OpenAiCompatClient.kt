@@ -34,13 +34,23 @@ data class OpenAiMessage(
     val content: String? = null,
     val toolCalls: List<OpenAiToolCall> = emptyList(),
     val toolCallId: String? = null,
-    val imageBase64Png: String? = null
+    val imageBase64Png: String? = null,
+    /** Optional user-uploaded reference image; sent after the canvas image with a text caption. */
+    val referenceImageBase64Png: String? = null
 ) {
     companion object {
         fun system(text: String): OpenAiMessage = OpenAiMessage(role = "system", content = text)
 
-        fun user(text: String, imageBase64Png: String? = null): OpenAiMessage =
-            OpenAiMessage(role = "user", content = text, imageBase64Png = imageBase64Png)
+        fun user(
+            text: String,
+            imageBase64Png: String? = null,
+            referenceImageBase64Png: String? = null
+        ): OpenAiMessage = OpenAiMessage(
+            role = "user",
+            content = text,
+            imageBase64Png = imageBase64Png,
+            referenceImageBase64Png = referenceImageBase64Png
+        )
 
         fun assistant(text: String?, toolCalls: List<OpenAiToolCall> = emptyList()): OpenAiMessage =
             OpenAiMessage(role = "assistant", content = text, toolCalls = toolCalls)
@@ -442,17 +452,34 @@ class OpenAiCompatClient(
                         obj.put("tool_calls", calls)
                     }
                 }
-                msg.imageBase64Png != null -> {
+                msg.imageBase64Png != null || msg.referenceImageBase64Png != null -> {
                     val content = JSONArray()
-                        .put(JSONObject().put("type", "text").put("text", msg.content ?: ""))
-                        .put(
+                    content.put(JSONObject().put("type", "text").put("text", msg.content ?: ""))
+                    msg.imageBase64Png?.let { b64 ->
+                        content.put(
                             JSONObject()
                                 .put("type", "image_url")
                                 .put(
                                     "image_url",
-                                    JSONObject().put("url", DATA_URL_PREFIX + msg.imageBase64Png)
+                                    JSONObject().put("url", DATA_URL_PREFIX + b64)
                                 )
                         )
+                    }
+                    msg.referenceImageBase64Png?.let { b64 ->
+                        content.put(
+                            JSONObject()
+                                .put("type", "text")
+                                .put("text", "Reference image to convert into pixel art:")
+                        )
+                        content.put(
+                            JSONObject()
+                                .put("type", "image_url")
+                                .put(
+                                    "image_url",
+                                    JSONObject().put("url", DATA_URL_PREFIX + b64)
+                                )
+                        )
+                    }
                     obj.put("content", content)
                 }
                 else -> obj.put("content", msg.content ?: "")

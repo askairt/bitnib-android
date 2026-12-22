@@ -171,6 +171,8 @@ data class ChatMessage(
     val reasoning: String = "",
     val toolCalls: List<ToolCallRecord> = emptyList(),
     val pngBytes: ByteArray? = null,
+    /** User-uploaded reference image attached to this message (shown as a second thumbnail). */
+    val refPngBytes: ByteArray? = null,
     val isError: Boolean = false,
     val isPending: Boolean = false
 )
