@@ -378,139 +378,6 @@ fun AiChatContent(
                 )
             }
 
-            // Messages
-            LazyColumn(
-                state = listState,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                if (messages.isEmpty()) {
-                    item(key = "starters") {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = if (compact) 2.dp else 12.dp)
-                        ) {
-                            if (compact) {
-                                Text(
-                                    "57 in-process MCP tools — describe a sprite or edit:",
-                                    fontSize = 10.5.sp,
-                                    color = StudioColors.TextMuted
-                                )
-                                StarterChipsRow(compact = true) { prompt -> chatVm.send(prompt) }
-                            } else {
-                                Text(
-                                    "Describe a sprite or animation — Bitnib AI drives the live canvas through 57 in-process MCP tools.",
-                                    fontSize = 12.sp,
-                                    color = StudioColors.TextMuted
-                                )
-                                StarterChipsRow { prompt -> chatVm.send(prompt) }
-                                if (chatVm.settings.apiKey.isBlank() && !chatVm.settings.isLocalEndpoint()) {
-                                    Text(
-                                        "Tip: tap the model pill to add your API key (encrypted with Android Keystore).",
-                                        fontSize = 11.sp,
-                                        color = StudioColors.AccentPrimary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                items(messages, key = { it.id }) { msg ->
-                    ChatBubble(
-                        msg = msg,
-                        showThinking = chatVm.settings.showThinking,
-                        verbosity = chatVm.settings.verbosity
-                    )
-                }
-            }
-
-            chatVm.errorMessage?.let { err ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(StudioColors.StatusErr.copy(alpha = 0.12f))
-                        .border(1.dp, StudioColors.StatusErr.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        err,
-                        fontSize = 11.sp,
-                        color = StudioColors.StatusErr,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        "Dismiss",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = StudioColors.TextPrimary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { chatVm.clearError() }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            // Apply / Undo action bar after a tool-carrying assistant reply.
-            val lastToolReply = messages.lastOrNull {
-                it.role == ChatRole.ASSISTANT && !it.isError && it.toolCalls.isNotEmpty()
-            }
-            if (lastToolReply != null && !chatVm.isRunning && actionBarHiddenFor != lastToolReply.id) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = if (compact) 3.dp else 6.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { onUndo?.invoke() },
-                        enabled = onUndo != null,
-                        border = BorderStroke(StudioTokens.FlatOutline, StudioColors.Border),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier.height(30.dp)
-                    ) {
-                        Text("↩ Undo", fontSize = 11.sp, color = StudioColors.TextPrimary, maxLines = 1)
-                    }
-                    if (onRedo != null) {
-                        OutlinedButton(
-                            onClick = { onRedo.invoke() },
-                            border = BorderStroke(StudioTokens.FlatOutline, StudioColors.Border),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) {
-                            Text("↪ Redo", fontSize = 11.sp, color = StudioColors.TextPrimary, maxLines = 1)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(StudioTokens.CornerRadius))
-                            .background(StudioColors.AccentPrimary)
-                            .clickable { actionBarHiddenFor = lastToolReply.id }
-                            .padding(horizontal = 12.dp)
-                    ) {
-                        Text(
-                            "✓ Apply to Canvas",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
             // Composer (read-only while the in-app keyboard is active)
             Row(
                 verticalAlignment = Alignment.Bottom,
@@ -735,6 +602,140 @@ fun AiChatContent(
                             if (inAppKeyboard) "In-app keys ✕" else "In-app keys",
                             fontSize = 11.sp,
                             color = if (inAppKeyboard) StudioColors.AccentPrimary else StudioColors.TextMuted
+                        )
+                    }
+                }
+            }
+
+
+            // Messages
+            LazyColumn(
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                if (messages.isEmpty()) {
+                    item(key = "starters") {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = if (compact) 2.dp else 12.dp)
+                        ) {
+                            if (compact) {
+                                Text(
+                                    "57 in-process MCP tools — describe a sprite or edit:",
+                                    fontSize = 10.5.sp,
+                                    color = StudioColors.TextMuted
+                                )
+                                StarterChipsRow(compact = true) { prompt -> chatVm.send(prompt) }
+                            } else {
+                                Text(
+                                    "Describe a sprite or animation — Bitnib AI drives the live canvas through 57 in-process MCP tools.",
+                                    fontSize = 12.sp,
+                                    color = StudioColors.TextMuted
+                                )
+                                StarterChipsRow { prompt -> chatVm.send(prompt) }
+                                if (chatVm.settings.apiKey.isBlank() && !chatVm.settings.isLocalEndpoint()) {
+                                    Text(
+                                        "Tip: tap the model pill to add your API key (encrypted with Android Keystore).",
+                                        fontSize = 11.sp,
+                                        color = StudioColors.AccentPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                items(messages, key = { it.id }) { msg ->
+                    ChatBubble(
+                        msg = msg,
+                        showThinking = chatVm.settings.showThinking,
+                        verbosity = chatVm.settings.verbosity
+                    )
+                }
+            }
+
+            chatVm.errorMessage?.let { err ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(StudioColors.StatusErr.copy(alpha = 0.12f))
+                        .border(1.dp, StudioColors.StatusErr.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        err,
+                        fontSize = 11.sp,
+                        color = StudioColors.StatusErr,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "Dismiss",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = StudioColors.TextPrimary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { chatVm.clearError() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            // Apply / Undo action bar after a tool-carrying assistant reply.
+            val lastToolReply = messages.lastOrNull {
+                it.role == ChatRole.ASSISTANT && !it.isError && it.toolCalls.isNotEmpty()
+            }
+            if (lastToolReply != null && !chatVm.isRunning && actionBarHiddenFor != lastToolReply.id) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = if (compact) 3.dp else 6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onUndo?.invoke() },
+                        enabled = onUndo != null,
+                        border = BorderStroke(StudioTokens.FlatOutline, StudioColors.Border),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Text("↩ Undo", fontSize = 11.sp, color = StudioColors.TextPrimary, maxLines = 1)
+                    }
+                    if (onRedo != null) {
+                        OutlinedButton(
+                            onClick = { onRedo.invoke() },
+                            border = BorderStroke(StudioTokens.FlatOutline, StudioColors.Border),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("↪ Redo", fontSize = 11.sp, color = StudioColors.TextPrimary, maxLines = 1)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(StudioTokens.CornerRadius))
+                            .background(StudioColors.AccentPrimary)
+                            .clickable { actionBarHiddenFor = lastToolReply.id }
+                            .padding(horizontal = 12.dp)
+                    ) {
+                        Text(
+                            "✓ Apply to Canvas",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
                         )
                     }
                 }

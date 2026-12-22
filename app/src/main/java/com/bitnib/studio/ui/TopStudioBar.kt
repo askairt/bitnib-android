@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.sp
 /**
  * Edge-to-edge, cutout-aware top bar.
  *
- * Landscape (44dp): brand, Undo/Redo, centered canvas readout with the consolidated
+ * Landscape (44dp): brand, Undo/Redo, left-side canvas readout pill, centered
  * `View / Grid / Sym ▾` popover, then Frames ▾, Preview, sidebar toggle, MCP pill + overflow.
  * Portrait (48dp): brand, Undo/Redo, AI, MCP pill + overflow; canvas modifiers and Frames move to
  * the 36dp [PortraitContextStrip] below the bar.
@@ -118,31 +118,38 @@ internal fun TopStudioBar(
                 tint = if (vm.canRedo) StudioColors.TextPrimary else StudioColors.TextMuted,
                 compact = !isWideWorkspace
             )
+            // Landscape: canvas size + cursor coordinates sit on the left beside Undo/Redo.
+            if (isWideWorkspace) {
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .padding(start = 4.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(StudioColors.PanelElevated)
+                        .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        "${vm.spriteInfo.width}×${vm.spriteInfo.height} (${vm.hoverX},${vm.hoverY})",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = StudioColors.TextPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
 
-        // Landscape center: canvas readout on top + consolidated View / Grid / Sym popover below.
+        // Landscape center: single-line consolidated View / Grid / Sym popover (vertically centered).
         if (isWideWorkspace && !gap.hasCenterCutout) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+            ModifierDropdownPill(
+                label = "View / Grid / Sym",
+                active = viewActive || symActive,
                 modifier = Modifier.align(Alignment.Center)
             ) {
-                Text(
-                    "${vm.spriteInfo.width}×${vm.spriteInfo.height} (${vm.hoverX},${vm.hoverY})",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = StudioColors.TextPrimary,
-                    maxLines = 1
-                )
-                Spacer(Modifier.height(1.dp))
-                ModifierDropdownPill(
-                    label = "View / Grid / Sym",
-                    active = viewActive || symActive,
-                    compact = true
-                ) {
-                    ViewGridSymPopoverContent(vm = vm, onFitCanvas = onFitCanvas)
-                }
+                ViewGridSymPopoverContent(vm = vm, onFitCanvas = onFitCanvas)
             }
         }
 

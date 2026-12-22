@@ -241,13 +241,6 @@ fun StudioScreen(
             // Landscape: 56dp tool rail + workspace column beside the docked sidebar; portrait:
             // canvas spans full width above the below-canvas swatch strip / thumb deck / dock.
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (isWideWorkspace) {
-                VerticalToolRail(
-                    vm = vm,
-                    cutout = cutoutMetrics,
-                    onOpenColorPicker = openColorStudio
-                )
-            }
             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
             // Landscape selection actions sit in a slim strip above the canvas.
             if (isWideWorkspace && vm.selection.active) {
@@ -369,6 +362,17 @@ fun StudioScreen(
                                     }
                                 }
                             }
+                    )
+                }
+
+                // Landscape: floating left sidebar — TOOLS folder + app Settings/Menu button.
+                if (isWideWorkspace) {
+                    FloatingToolTray(
+                        vm = vm,
+                        onOpenColorPicker = openColorStudio,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 6.dp, top = 8.dp)
                     )
                 }
 
@@ -1040,22 +1044,22 @@ private fun DrawActionPad(
         }
     }
 
-    Column(
-        horizontalAlignment = if (drawOnLeft) Alignment.Start else Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    // Swap-side control sits on the same row as DRAW / ERASE / PICK (outer edge mirrors the side).
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
     ) {
-        swapBtn()
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (drawOnLeft) {
-                drawBtn()
-                eraseBtn()
-                pickBtn()
-            } else {
-                pickBtn()
-                eraseBtn()
-                drawBtn()
-            }
+        if (drawOnLeft) {
+            swapBtn()
+            drawBtn()
+            eraseBtn()
+            pickBtn()
+        } else {
+            pickBtn()
+            eraseBtn()
+            drawBtn()
+            swapBtn()
         }
     }
 }
@@ -1153,25 +1157,16 @@ private fun PortraitBottomDeck(
             .background(StudioColors.Panel)
             .border(StudioTokens.FlatOutline, StudioColors.Border)
     ) {
-        // Zone 4a: single-row scrollable quick swatch strip + active colour/hex readout.
+        // Zone 4a: single-row scrollable quick swatch strip (colour line).
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(vm.canvasConfig.colorArgb))
-                    .border(2.dp, StudioColors.TextPrimary, RoundedCornerShape(4.dp))
-                    .clickable { onOpenColorPicker() }
-            )
-            Spacer(Modifier.width(5.dp))
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 items(paletteColors) { argb ->
                     val selected = argb == vm.canvasConfig.colorArgb
@@ -1189,23 +1184,45 @@ private fun PortraitBottomDeck(
                     )
                 }
             }
-            Spacer(Modifier.width(6.dp))
+        }
+
+        // Active colour + hex readout, placed between the colour line and DRAW/ERASE/PICK.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .padding(bottom = 1.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(vm.canvasConfig.colorArgb))
+                    .border(2.dp, StudioColors.TextPrimary, RoundedCornerShape(5.dp))
+                    .clickable { onOpenColorPicker() }
+            )
+            Spacer(Modifier.width(8.dp))
             Text(
                 hexStr,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                color = StudioColors.TextMuted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = StudioColors.TextPrimary,
                 maxLines = 1
             )
         }
 
         // Zone 4b: thumb cursor deck (Smart Cursor only) — DRAW/ERASE/PICK + compact D-pad.
+        // Top-aligned so DRAW/ERASE/PICK sit tight under the active colour row and the taller
+        // D-pad grows downward toward the tool dock instead of pushing the buttons down.
         if (vm.canvasConfig.virtualCursor) {
             Row(
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.Top,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .padding(horizontal = 8.dp)
+                    .padding(top = 0.dp, bottom = 1.dp)
             ) {
                 DrawActionPad(
                     drawOnLeft = vm.drawButtonsOnLeft,

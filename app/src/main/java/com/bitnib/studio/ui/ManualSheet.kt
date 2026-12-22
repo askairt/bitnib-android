@@ -24,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,7 +70,7 @@ private val MANUAL_SECTIONS = listOf(
         badge = "CORE",
         entries = listOf(
             ManualEntry("Smart Cursor Mode", "Hold DRAW/SELECT with one thumb while sliding anywhere on the canvas with your other hand to glide the crosshair pixel-by-pixel without finger occlusion."),
-            ManualEntry("⇄ Side Swap", "Tap the ⇄ icon above the action pad (or `View ▾ → Draw:L / Draw:R` in the top-center pill bar) to flip DRAW/ERASE/PICK and the 1px D-pad between left and right hands."),
+            ManualEntry("⇄ Side Swap", "Tap the ⇄ icon on the same row as DRAW / ERASE / PICK (or `Sym ▾ → Draw:L / Draw:R` in the landscape top bar / portrait context strip) to flip DRAW/ERASE/PICK and the 1px D-pad between left and right hands."),
             ManualEntry("Direct Touch Mode", "Tap the crosshair icon in the top bar to switch to direct finger/stylus painting directly on pixels."),
             ManualEntry("Multi-Touch Gestures", "2-finger pinch to zoom and pan • 2-finger quick tap to Undo • 3-finger quick tap to Redo • Fit icon in top bar re-centers the sprite.")
         )
@@ -80,7 +81,7 @@ private val MANUAL_SECTIONS = listOf(
         badge = "TOOLS",
         entries = listOf(
             ManualEntry("Draw / Erase / Pick", "Pixel-perfect single strokes (`PP`), square brush sizes (`1px`, `2px`, `3px`, `5px`), and instant swatch eyedropper (`PICK`)."),
-            ManualEntry("Floating TOOLS Folder & Pill Bar", "In landscape a compact `TOOLS` folder floats at the canvas' top-left — tap it to drop the full tool grid out to the right and tap again to hide it (`Draw` is always listed; `Erase`/`Pick` live on the Smart Cursor pad). The top-center `View ▾ | Grid ▾ | Symmetry ▾` pill bar groups all modifiers (`PP`, `Tile`, `3×3`, `Ghost/Onion`, `Grid`, `TGrid`, `SymH`, `SymV`, `Draw:L/R`) into three low-profile popovers."),
+            ManualEntry("Floating TOOLS Folder & Modifier Popovers", "In landscape a compact `TOOLS` folder floats at the canvas' top-left — tap it to drop the full tool grid out to the right and tap again to hide it (`Draw` is always listed; `Erase`/`Pick` live on the Smart Cursor pad). Canvas modifiers live in the top bar's `View / Grid / Sym` popover in landscape, or the `View/Grid` and `Sym` chips in the portrait context strip (`PP`, `Tile`, `3×3`, `Ghost/Onion`, `Grid`, `TGrid`, `SymH`, `SymV`, `Draw:L/R`). The app menu sheet opens as a left-side drawer from the top bar `⋮` button."),
             ManualEntry("Fill / Line / Rect / Oval", "Scanline flood fill (`Fill`), crisp Bresenham lines (`Line`), rectangles (`Rect`), and mid-point ellipses (`Oval`)."),
             ManualEntry("Shade & Dither", "`Shade` steps hues along the palette (`Lighten`/`Darken`), and `Dither` paints an ordered Bayer 4×4 checkerboard pattern."),
             ManualEntry("Select / Wand / Lasso / Stamp", "Rectangular Marquee (`Select`), contiguous color `Wand`, freehand polygon `Lasso`, and copied pixel `Stamp` brush."),
@@ -208,7 +209,9 @@ fun ManualSheet(onDismiss: () -> Unit) {
         }
     }
 
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
+        sheetState = sheetState,
         onDismissRequest = onDismiss,
         containerColor = StudioColors.Panel,
         contentColor = StudioColors.TextPrimary

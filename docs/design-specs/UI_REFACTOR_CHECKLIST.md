@@ -60,3 +60,12 @@ Spec: `.agents/rules/bitnib-ui-spec.md` + `docs/design-specs/01..06`
 - Import dialog offers only engine-supported modes (Nearest / Bayer 4×4); Floyd–Steinberg is not in `ImageImporter`.
 - AI Apply bar: edits are applied live through MCP; `Undo`/`Redo` call `vm.undo()`/`vm.redo()` and `Apply to Canvas` accepts/dismisses the bar.
 - `AiSettingsSheet`/`McpBridgeSheet` already met the spec; only the model hint was neutralized and width handling verified.
+
+## On-device audit polish (2026-12-22, `ZP22223LJZ`)
+- Restored the v0.12.5 floating `TOOLS` folder at the canvas top-left for landscape (replaces the fixed 56dp rail); cutout-routed rail removed.
+- `StudioMenuSheet` now opens as a **left-side drawer sheet** (280dp, full height, scrim dismiss) instead of a bottom sheet — the app menu/settings appear from the left sidebar area; no extra gear icon on the left.
+- Portrait bottom stack order: quick swatch strip → selected colour swatch + hex code → `⇄ | DRAW | ERASE | PICK` (swap icon on the same row) + D-pad, tightened vertical gap; top-aligned deck so buttons hug the colour row.
+- AI composer (typing box) moved to the top of the chat panel directly under the header/token row, above the message list and attach chips, matching blueprint 05.
+- Landscape top bar: canvas readout pill moved to the left group (brand / Undo / Redo / `W×H (x,y)`), `View / Grid / Sym ▾` is a single vertically centred pill (no longer cropped); right group unchanged.
+- Bottom sheets (`ProjectsSheet`, `ManualSheet`, `BrushLibrarySheet`, `ColorPickerSheet`, `McpBridgeSheet`, `TilesetSheet`, `TimelineLayersSheet`) now skip the partially-expanded state so content and the coral `New Project` button are fully visible.
+- Manual text updated for the ⇄ row placement, modifier popovers, and left-drawer menu.
