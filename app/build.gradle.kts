@@ -38,8 +38,8 @@ android {
         applicationId = "com.bitnib.studio"
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
-        versionName = "0.12.5"
+        versionCode = 17
+        versionName = "0.13.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")

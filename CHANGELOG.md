@@ -2,6 +2,39 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.13.0] - 2026-12-22 (Bitnib UI v2 Refactor, In-App Floating Keyboard & Blueprint Polish)
+
+### Added
+- **In-App Floating Compact Keyboard (`FloatingMiniKeyboard.kt`, `FloatingMiniKeyboardTest.kt`)**:
+  - Compose overlay keyboard for AI Chat: 3-row QWERTY + shift, digits/punctuation, space, long-press backspace (clear word), newline, clipboard Paste, Send/Stop key, and pixel-art macro chips (`16×16`, `32×32`, `add outline`, `export PNG`, `make 4 frames`).
+  - Drag-grip repositioning clamped within workspace bounds (double-tap to re-dock); preference `use_in_app_keyboard` persisted in `bitnib_prefs`.
+  - Pure-Kotlin `applyKey(...)` helper covered by unit tests (**122 tests, 0 failures**).
+- **UI Design Tokens (`Theme.kt`)**:
+  - Added `StudioTokens` (`8dp` corner radius, `1dp` flat outlines, standardized bar/rail/dock/sidebar sizes) while preserving all existing themes and Coral-Orange (`#FF6B4A`) / Sky-Blue accents.
+- **Portrait `Preview` Toggle Pill & Hex Readout Pill (`TopStudioBar.kt`, `StudioScreen.kt`)**:
+  - Added one-tap `Preview` toggle pill inside `PortraitContextStrip` and wrapped the active `#RRGGBB` hex readout in a clickable flat bordered pill.
+
+### Changed
+- **Workspace Shell & Smart Cursor Ergonomics (`TopStudioBar.kt`, `VerticalToolRail.kt`, `FloatingPanels.kt`, `StudioScreen.kt`, `CutoutLayout.kt`)**:
+  - Consolidated `44dp` landscape top bar (readout + `View / Grid / Sym ▾` popover, Frames/Preview/sidebar/MCP/menu) and `48dp` portrait bar + `36dp` context strip.
+  - Enlarged Smart Cursor D-pad (`38dp` portrait / `36dp` landscape) with blueprint-matched elevated pill buttons and filled triangle arrows (`▲ ◀ ▶ ▼`), pulled flush between the palette swatch strip and horizontal tool dock.
+  - Zero overlap between the canvas, thumb controls, and tool dock; `Draw:L` toggle preserved.
+- **Sidebar, Color Studio & Timeline (`DockedSidePanel.kt`, `DockedTimelinePanel.kt`, `TimelineLayersSheet.kt`, `ColorPickerSheet.kt`)**:
+  - `220dp` default right sidebar with `48dp` tabs (`Palette | Layers | Preview | AI`), scrollable swatch grid, sticky footer (`1/2/3/5px` + `L · F`), and `Layers` tab with opacity slider, blend dropdown, `32dp` rows, and `+ Add Layer`.
+  - `44dp` collapsible timeline strip directly under the top bar (play, Ghost, FPS dropdown, frame chips, `+ / Dup`, expand/collapse) expanding to the full cel matrix.
+  - Color Studio adds 2D HSV field, editable Hex/RGB inputs, and Lospec import / `.GPL` export labels.
+- **Menu, Projects, Assets & Dialogs (`StudioMenuSheet.kt`, `ProjectsSheet.kt`, `BrushLibrarySheet.kt`, `TilesetSheet.kt`, `PowerToolsDialogs.kt`, `ManualSheet.kt`, `AppUpdateDialog.kt`, `ImportImageDialog.kt`)**:
+  - Left-anchored `280dp` `FILE / CANVAS / APP` drawer with real version & autosave footer.
+  - `320dp` Projects sheet with search, sort, 2-column grid, real metadata, duplicate/delete, and Coral-Orange `New Project` FAB.
+  - `280dp` scrollable Brush Library with size presets, dither patterns, and reachable `Save Selection as Brush`.
+  - `300dp` searchable tabbed Manual sheet, `320dp` Update & Import dialogs, and `56%` height scroll caps on landscape power-tool dialogs.
+- **AI Assistant, MCP Bridge & Theme Picker (`AiChatSheet.kt`, `AiSettingsSheet.kt`, `McpBridgeSheet.kt`, `ThemePickerSheet.kt`)**:
+  - `360dp` AI view with top composer, attachment/reference chips, collapsible thinking/tool chips, `Undo / Redo / Apply to Canvas` bar, responsive token row with extra header breathing room, and ⌨ keyboard toggle.
+  - `McpBridgeSheet.kt` kept in `com.bitnib.studio.ui`; `ThemePickerSheet.kt` includes system dark-mode toggle.
+
+### Fixed
+- **Landscape Dialog Cropping**: Scrollable height caps added across `PowerToolsDialogs.kt`, `ImportImageDialog.kt`, and `BrushLibrarySheet.kt` so `Apply / Cancel` and `Save Selection as Brush` stay reachable on short landscape screens.
+
 ## [0.12.5] - 2026-12-22 (AI Reference Image Upload, Token Row Fix, Draggable Pill Bar & Timeline Persistence)
 
 ### Added
