@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -33,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -44,6 +49,16 @@ enum class ScaledExportTarget(val label: String) {
     WEBP("Export WebP"),
     GIF("Export Animated GIF"),
     SPRITE_SHEET("Export Sprite Sheet + JSON")
+}
+
+/**
+ * Caps the scrollable dialog text area to the available screen height so AlertDialogs never clip
+ * their bottom controls in short landscape viewports (e.g. 457dp tall).
+ */
+@Composable
+private fun dialogTextMaxHeight(): Dp {
+    val screenDp = LocalConfiguration.current.screenHeightDp / StudioColors.uiScale
+    return (screenDp * 0.56f).coerceAtLeast(170f).dp
 }
 
 @Composable
@@ -66,7 +81,12 @@ fun ExportScaleDialog(
         title = { Text(target.label, color = StudioColors.TextPrimary) },
         text = {
             ImmersiveDialogEffect()
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .heightIn(max = dialogTextMaxHeight())
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     "Choose crisp nearest-neighbor export scale:",
                     fontSize = 12.sp,
@@ -116,7 +136,12 @@ fun PixelTextDialog(
         title = { Text("Pixel Text (5×7 Font)", color = StudioColors.TextPrimary) },
         text = {
             ImmersiveDialogEffect()
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .heightIn(max = dialogTextMaxHeight())
+                    .verticalScroll(rememberScrollState())
+            ) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
@@ -195,7 +220,12 @@ fun DitherGradientDialog(
         title = { Text("Dither Gradient Fill", color = StudioColors.TextPrimary) },
         text = {
             ImmersiveDialogEffect()
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .heightIn(max = dialogTextMaxHeight())
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     if (selectionActive) "Fills inside active selection mask." else "Fills active layer cel.",
                     fontSize = 11.sp,
@@ -281,7 +311,12 @@ fun AdjustHsbDialog(
         title = { Text("Adjust Hue / Sat / Bright", color = StudioColors.TextPrimary) },
         text = {
             ImmersiveDialogEffect()
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .heightIn(max = dialogTextMaxHeight())
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     if (!allFrames && !allLayers && selectionActive) {
                         "Scope: Active selection on active cel"

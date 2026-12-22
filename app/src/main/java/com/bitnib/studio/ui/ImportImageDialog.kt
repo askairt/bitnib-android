@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,8 +35,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bitnib.studio.storage.QuantizeMode
@@ -43,6 +48,13 @@ class ImportedImageBuffer(
     val height: Int,
     val argbPixels: IntArray
 )
+
+/** Caps scrollable import-dialog content so bottom buttons stay visible in short landscape. */
+@Composable
+private fun importDialogMaxHeight(): Dp {
+    val screenDp = LocalConfiguration.current.screenHeightDp / StudioColors.uiScale
+    return (screenDp * 0.56f).coerceAtLeast(170f).dp
+}
 
 @Composable
 fun ImportPngLayerDialog(
@@ -79,7 +91,12 @@ fun ImportPngLayerDialog(
             }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .heightIn(max = importDialogMaxHeight())
+                    .verticalScroll(rememberScrollState())
+            ) {
                 // Preview card + real source dimensions.
                 Box(
                     contentAlignment = Alignment.Center,
@@ -259,7 +276,12 @@ fun ImportSpriteSheetDialog(
         containerColor = StudioColors.Panel,
         title = { Text("Import Sprite Sheet") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .heightIn(max = importDialogMaxHeight())
+                    .verticalScroll(rememberScrollState())
+            ) {
                 Text(
                     "Sheet: ${image.width}×${image.height}  •  Grid: ${cols}×${rows} (${totalCells} max)",
                     fontFamily = FontFamily.Monospace,
