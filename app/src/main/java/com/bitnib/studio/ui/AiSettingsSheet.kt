@@ -54,6 +54,7 @@ import com.bitnib.studio.ai.AiProviderPreset
 import com.bitnib.studio.ai.AiProviderPresets
 import com.bitnib.studio.ai.AiReasoningEffort
 import com.bitnib.studio.ai.AiSettings
+import com.bitnib.studio.ai.AiSkillId
 import com.bitnib.studio.ai.AiVerbosity
 import kotlin.math.roundToInt
 
@@ -281,6 +282,20 @@ fun AiSettingsContent(
                 onCheckedChange = { draft = draft.copy(showThinking = it) }
             )
 
+            SettingsLabel("AI SKILL PACKS (OPT-IN)")
+            AiSkillId.entries.forEach { skill ->
+                val enabled = skill in draft.enabledSkills
+                ToggleRow(
+                    title = "${skill.label} (~${skill.approxTokens} tok)",
+                    subtitle = skill.description,
+                    checked = enabled,
+                    onCheckedChange = { checked ->
+                        val next = if (checked) draft.enabledSkills + skill else draft.enabledSkills - skill
+                        draft = draft.copy(enabledSkills = next)
+                    }
+                )
+            }
+
             SettingsLabel("VERBOSITY")
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -349,7 +364,9 @@ fun AiSettingsContent(
                 color = StudioColors.TextMuted
             )
 
-            SettingsLabel("MAX TOOL STEPS: ${draft.maxToolSteps}")
+            SettingsLabel(
+                if (draft.proMode) "MAX TOOL STEPS: UNLIMITED (PRO MODE)" else "MAX TOOL STEPS: ${draft.maxToolSteps}"
+            )
             Slider(
                 value = draft.maxToolSteps.toFloat(),
                 onValueChange = { draft = draft.copy(maxToolSteps = it.roundToInt()) },

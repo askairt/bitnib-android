@@ -32,6 +32,7 @@ object AiSettingsStore {
     private const val KEY_PIXEL_ART_GUIDE = "pixel_art_guide"
     private const val KEY_PRO_MODE = "pro_mode"
     private const val KEY_REASONING_EFFORT = "reasoning_effort"
+    private const val KEY_ENABLED_SKILLS = "enabled_skills"
 
     private const val KEYSTORE = "AndroidKeyStore"
     private const val KEY_ALIAS = "bitnib_ai_api_key"
@@ -56,7 +57,8 @@ object AiSettingsStore {
             verbosity = AiVerbosity.fromId(prefs.getString(KEY_VERBOSITY, defaults.verbosity.id)),
             pixelArtGuide = prefs.getBoolean(KEY_PIXEL_ART_GUIDE, defaults.pixelArtGuide),
             proMode = prefs.getBoolean(KEY_PRO_MODE, defaults.proMode),
-            reasoningEffort = AiReasoningEffort.fromId(prefs.getString(KEY_REASONING_EFFORT, defaults.reasoningEffort.id))
+            reasoningEffort = AiReasoningEffort.fromId(prefs.getString(KEY_REASONING_EFFORT, defaults.reasoningEffort.id)),
+            enabledSkills = AiSkillId.fromIds(prefs.getStringSet(KEY_ENABLED_SKILLS, null))
         ).sanitized()
     }
 
@@ -76,6 +78,7 @@ object AiSettingsStore {
             .putBoolean(KEY_PIXEL_ART_GUIDE, clean.pixelArtGuide)
             .putBoolean(KEY_PRO_MODE, clean.proMode)
             .putString(KEY_REASONING_EFFORT, clean.reasoningEffort.id)
+            .putStringSet(KEY_ENABLED_SKILLS, clean.enabledSkills.map { it.id }.toSet())
             .apply()
         writeApiKey(context, clean.apiKey)
     }

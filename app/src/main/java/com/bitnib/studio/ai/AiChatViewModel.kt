@@ -67,6 +67,15 @@ class AiChatViewModel {
         appContext?.let { AiSettingsStore.save(it, settings) }
     }
 
+    fun toggleSkill(skill: AiSkillId) {
+        val next = if (skill in settings.enabledSkills) {
+            settings.enabledSkills - skill
+        } else {
+            settings.enabledSkills + skill
+        }
+        updateSettings(settings.copy(enabledSkills = next))
+    }
+
     fun clearError() {
         errorMessage = null
     }

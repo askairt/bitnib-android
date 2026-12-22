@@ -70,6 +70,11 @@ class McpToolAgent(
                 appendLine()
                 appendLine(PIXEL_ART_CRAFT_GUIDE)
             }
+            val skillSection = AiSkillPacks.buildSection(settings.enabledSkills)
+            if (skillSection.isNotBlank()) {
+                appendLine()
+                appendLine(skillSection)
+            }
             if (canvasContext.isNotBlank()) {
                 appendLine()
                 appendLine("Live canvas:")
@@ -92,7 +97,7 @@ class McpToolAgent(
         val cleanSettings = settings.sanitized()
         val hasReference = !referencePngBase64.isNullOrBlank()
         val effectiveMaxToolSteps = if (cleanSettings.proMode) {
-            maxOf(cleanSettings.maxToolSteps, PRO_MODE_MIN_TOOL_STEPS)
+            Int.MAX_VALUE
         } else {
             cleanSettings.maxToolSteps
         }

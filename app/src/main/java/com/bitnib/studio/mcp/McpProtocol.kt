@@ -871,8 +871,12 @@ class McpProtocol(
                             if (layer.index == 0) engine.renameLayer(0, layer.name)
                             else engine.addLayer(layer.name)
                         }
-                        for (f in 1 until scene.frameCount) engine.addFrame(scene.durationMs, false)
-                        for (f in 0 until scene.frameCount) engine.setFrameDuration(f, scene.durationMs)
+                        for (f in 1 until scene.frameCount) {
+                            engine.addFrame(scene.frameDurationsMs[f], false)
+                        }
+                        for (f in 0 until scene.frameCount) {
+                            engine.setFrameDuration(f, scene.frameDurationsMs[f])
+                        }
                         for (cel in scene.frames) {
                             if (!hasOpaquePixels(cel.argbPixels)) continue
                             engine.setActiveLayerFrame(cel.layerIndex, cel.frameIndex)
@@ -1460,7 +1464,14 @@ class McpProtocol(
                         .put("width", prop("integer", "Canvas width in pixels (1..256)"))
                         .put("height", prop("integer", "Canvas height in pixels (1..256)"))
                         .put("frameCount", prop("integer", "Number of frames (1..64, default 1)"))
-                        .put("durationMs", prop("integer", "Per-frame duration in ms (17..10000, default 80)"))
+                        .put("durationMs", prop("integer", "Uniform per-frame duration in ms (17..10000, default 80)"))
+                        .put(
+                            "durationsMs",
+                            JSONObject()
+                                .put("type", "array")
+                                .put("description", "Optional per-frame durations in ms (e.g. [140,83,50,160]) for holds, smears & hitstop")
+                                .put("items", prop("integer", "Frame duration in ms"))
+                        )
                         .put(
                             "palette",
                             JSONObject()
@@ -1471,7 +1482,7 @@ class McpProtocol(
                             "layers",
                             JSONObject()
                                 .put("type", "array")
-                                .put("description", "Layers bottom-to-top. Each: {name, linkStatic?, shapes:[...]}. Shape: {type: rect|rounded_rect|ellipse|line|polygon|pixel, x, y, w, h, radius, x0, y0, x1, y1, points:[[x,y]...], px, py, thickness, color, color2, dither, gradientDir, filled, mirrorX, outline, shadowColor, animate}. animate: {offsetX, offsetY, bounceAmp, squashAmp, scaleX, scaleY, hideOnFrames:[...], showOnFrames:[...]}; offsets and scales accept a number, a per-frame array (shorter arrays cycle) or {\"wave\":\"sin\",\"amp\":3,\"cycles\":1,\"phase\":0}. color2 gives an ordered-dither gradient from color (top) to color2 (bottom). linkStatic renders frame 0 once and links it across all frames.")
+                                .put("description", "Layers bottom-to-top. Each: {name, linkStatic?, shapes:[...]}. Shape: {type: rect|rounded_rect|ellipse|line|polygon|pixel|wave_chain|particles|glow, x, y, w, h, radius, x0, y0, x1, y1, points:[[x,y]...], px, py, thickness, color, color2, dither, gradientDir, filled, mirrorX, outline, shadowColor, animate}. wave_chain: {x,y,dx,dy,segments,amp,cycles,phaseLagDeg,thicknessStart,thicknessEnd,color,outline}. particles: {x,y,count,seed,vxMin,vxMax,vyMin,vyMax,gravity,drag,lifeFrames,size,ramp:[...]}. glow: {cx,cy,radius,color,dither}. animate: {offsetX, offsetY, bounceAmp, squashAmp, scaleX, scaleY, hideOnFrames:[...], showOnFrames:[...]}. linkStatic renders frame 0 once and links it across all frames.")
                                 .put(
                                     "items",
                                     JSONObject()

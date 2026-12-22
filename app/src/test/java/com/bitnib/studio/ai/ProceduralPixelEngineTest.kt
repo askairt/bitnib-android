@@ -430,6 +430,59 @@ class ProceduralPixelEngineTest {
         }
     }
 
+    @Test
+    fun durationsMsClampsAndFallsBackToUniformDuration() {
+        val variable = scene(
+            """{"width":8,"height":8,"frameCount":4,"durationsMs":[5,83,50,20000],"layers":[{"shapes":[]}]}"""
+        )
+        assertEquals(
+            listOf(ProceduralPixelEngine.MIN_FRAME_DURATION_MS, 83, 50, ProceduralPixelEngine.MAX_FRAME_DURATION_MS),
+            variable.frameDurationsMs.toList()
+        )
+
+        val uniform = scene(
+            """{"width":8,"height":8,"frameCount":3,"durationMs":95,"layers":[{"shapes":[]}]}"""
+        )
+        assertEquals(listOf(95, 95, 95), uniform.frameDurationsMs.toList())
+    }
+
+    @Test
+    fun waveChainAnimatesAcrossFramesWithAnchoredRoot() {
+        val frames = scene(
+            """{"width":24,"height":24,"frameCount":4,"layers":[{"shapes":[
+                {"type":"wave_chain","x":16,"y":12,"dx":-1.5,"dy":0.0,"segments":6,"amp":2.5,"cycles":1,"phaseLagDeg":100,"thicknessStart":3,"thicknessEnd":1,"color":"#E63946","outline":"#4A0E17"}]}]}"""
+        ).frames
+        // Root pixel at (16, 12) stays anchored on every frame.
+        assertEquals(0xFFE63946.toInt(), frames[0].at(16, 12))
+        assertEquals(0xFFE63946.toInt(), frames[2].at(16, 12))
+        assertNotEquals(frames[0].argbPixels.toList(), frames[1].argbPixels.toList())
+        assertNotEquals(frames[1].argbPixels.toList(), frames[2].argbPixels.toList())
+    }
+
+    @Test
+    fun particlesAreDeterministicBySeedAndFollowColorRamp() {
+        val spec = """{"width":24,"height":24,"frameCount":6,"layers":[{"shapes":[
+            {"type":"particles","x":12,"y":16,"count":12,"seed":42,"vxMin":-1.5,"vxMax":1.5,"vyMin":-3,"vyMax":-1,"gravity":4,"lifeFrames":6,"size":1,"ramp":["#FFF4A3","#FF6C11","#6B0A24"]}]}]}"""
+        val runA = scene(spec).frames
+        val runB = scene(spec).frames
+        for (f in runA.indices) {
+            assertEquals("Frame $f must be deterministic", runA[f].argbPixels.toList(), runB[f].argbPixels.toList())
+        }
+        assertNotEquals(runA[0].argbPixels.toList(), runA[3].argbPixels.toList())
+        val uniqueColors = runA.flatMap { it.argbPixels.filter { p -> p != 0 } }.toSet()
+        assertTrue("Expected ramp colors to appear (got ${uniqueColors.size})", uniqueColors.size >= 2)
+    }
+
+    @Test
+    fun glowRendersBoundedRadialDitheredLight() {
+        val frame = scene(
+            """{"width":24,"height":24,"frameCount":1,"layers":[{"shapes":[
+                {"type":"glow","cx":12,"cy":12,"radius":6,"color":"#FF6C1188","dither":true}]}]}"""
+        ).frames[0]
+        assertTrue("Center should be lit", frame.at(12, 12) != 0)
+        assertEquals("Corner outside radius must remain transparent", 0, frame.at(0, 0))
+    }
+
     private fun assertFailsWith(needle: String, block: () -> Unit) {
         try {
             block()

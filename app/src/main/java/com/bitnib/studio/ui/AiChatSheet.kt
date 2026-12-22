@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bitnib.studio.ai.AiChatViewModel
+import com.bitnib.studio.ai.AiSkillId
 import com.bitnib.studio.ai.AiVerbosity
 import com.bitnib.studio.ai.ChatMessage
 import com.bitnib.studio.ai.ChatRole
@@ -533,6 +534,30 @@ fun AiChatContent(
                             fontSize = 11.sp,
                             color = if (attachCanvas) StudioColors.AccentMcp else StudioColors.TextMuted
                         )
+                    }
+                    AiSkillId.entries.forEach { skill ->
+                        val enabled = skill in chatVm.settings.enabledSkills
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (enabled) StudioColors.AccentPrimary.copy(alpha = 0.2f) else StudioColors.PanelElevated
+                                )
+                                .border(
+                                    1.dp,
+                                    if (enabled) StudioColors.AccentPrimary else StudioColors.Border,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { chatVm.toggleSkill(skill) }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                skill.shortLabel,
+                                fontSize = 11.sp,
+                                fontWeight = if (enabled) FontWeight.Bold else FontWeight.Medium,
+                                color = if (enabled) StudioColors.AccentPrimary else StudioColors.TextMuted
+                            )
+                        }
                     }
                     // Reference image upload: sent to vision models as an extra image_url part.
                     val hasReference = referenceImageBase64 != null

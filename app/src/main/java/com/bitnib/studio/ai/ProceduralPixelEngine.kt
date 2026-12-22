@@ -43,7 +43,8 @@ data class RenderedScene(
     val layers: List<ProceduralLayerInfo>,
     val linkedStaticLayers: List<Int>,
     val paletteArgb: IntArray,
-    val frames: List<RenderedLayerFrame>
+    val frames: List<RenderedLayerFrame>,
+    val frameDurationsMs: IntArray = IntArray(frameCount) { durationMs }
 )
 
 /**
@@ -114,6 +115,7 @@ object ProceduralPixelEngine {
         val durationMs = intInRange(
             spec, "durationMs", MIN_FRAME_DURATION_MS, MAX_FRAME_DURATION_MS, DEFAULT_FRAME_DURATION_MS
         )
+        val frameDurationsMs = parseFrameDurations(spec.optJSONArray("durationsMs"), frameCount, durationMs)
         val palette = parsePalette(spec)
         val layersJson = spec.optJSONArray("layers")
             ?: throw IllegalArgumentException("'layers' array is required")
@@ -159,17 +161,30 @@ object ProceduralPixelEngine {
             width = width,
             height = height,
             frameCount = frameCount,
-            durationMs = durationMs,
+            durationMs = frameDurationsMs.firstOrNull() ?: durationMs,
             layers = layerInfos,
             linkedStaticLayers = linkedStatic,
             paletteArgb = palette.values.toIntArray(),
-            frames = out
+            frames = out,
+            frameDurationsMs = frameDurationsMs
         )
+    }
+
+    private fun parseFrameDurations(arr: JSONArray?, frameCount: Int, fallbackMs: Int): IntArray {
+        if (arr == null || arr.length() == 0) return IntArray(frameCount) { fallbackMs }
+        return IntArray(frameCount) { i ->
+            val raw = arr.optDouble(i % arr.length(), fallbackMs.toDouble())
+            val ms = if (raw.isFinite()) raw.roundToInt() else fallbackMs
+            ms.coerceIn(MIN_FRAME_DURATION_MS, MAX_FRAME_DURATION_MS)
+        }
     }
 
     // ---------------------------------------------------------------- parsing
 
-    private enum class ShapeType { RECT, ROUNDED_RECT, ELLIPSE, LINE, POLYGON, PIXEL }
+    private enum class ShapeType {
+        RECT, ROUNDED_RECT, ELLIPSE, LINE, POLYGON, PIXEL,
+        WAVE_CHAIN, PARTICLES, GLOW
+    }
 
     private sealed interface Channel {
         fun valueAt(frame: Int, frameCount: Int, waveBase: Double): Double
@@ -233,7 +248,28 @@ object ProceduralPixelEngine {
         val mirrorX: Boolean,
         val outline: Int?,
         val shadow: Int?,
-        val animate: AnimateSpec
+        val animate: AnimateSpec,
+        // wave_chain params
+        val stepDx: Double = 0.0,
+        val stepDy: Double = 0.0,
+        val segments: Int = 6,
+        val waveAmp: Double = 2.0,
+        val waveCycles: Double = 1.0,
+        val phaseLagDeg: Double = 100.0,
+        val thicknessStart: Int = 2,
+        val thicknessEnd: Int = 1,
+        // particles params
+        val particleCount: Int = 8,
+        val seed: Long = 1L,
+        val vxMin: Double = -2.0,
+        val vxMax: Double = 2.0,
+        val vyMin: Double = -4.0,
+        val vyMax: Double = -1.0,
+        val gravity: Double = 4.0,
+        val drag: Double = 0.92,
+        val lifeFrames: Int = 6,
+        val particleSize: Int = 1,
+        val ramp: IntArray = IntArray(0)
     )
 
     private fun parsePalette(spec: JSONObject): LinkedHashMap<String, Int> {
@@ -278,14 +314,21 @@ object ProceduralPixelEngine {
             "line" -> ShapeType.LINE
             "polygon" -> ShapeType.POLYGON
             "pixel" -> ShapeType.PIXEL
+            "wave_chain" -> ShapeType.WAVE_CHAIN
+            "particles" -> ShapeType.PARTICLES
+            "glow" -> ShapeType.GLOW
             else -> throw IllegalArgumentException(
-                "$ctx.type must be one of rect|rounded_rect|ellipse|line|polygon|pixel (got '$typeName')"
+                "$ctx.type must be one of rect|rounded_rect|ellipse|line|polygon|pixel|wave_chain|particles|glow (got '$typeName')"
             )
         }
 
+        val ramp = parseColorRamp(obj.optJSONArray("ramp"), palette, "$ctx.ramp")
         val colorRaw = obj.optString("color", "").trim()
-        if (colorRaw.isEmpty()) throw IllegalArgumentException("$ctx.color is required")
-        val color = resolveColor(colorRaw, palette, "$ctx.color")
+        val color = when {
+            colorRaw.isNotEmpty() -> resolveColor(colorRaw, palette, "$ctx.color")
+            type == ShapeType.PARTICLES && ramp.isNotEmpty() -> ramp[0]
+            else -> throw IllegalArgumentException("$ctx.color is required")
+        }
         val color2 = obj.optString("color2", "").trim().takeIf { it.isNotEmpty() }
             ?.let { resolveColor(it, palette, "$ctx.color2") }
         val outline = obj.optString("outline", "").trim().takeIf { it.isNotEmpty() }
@@ -293,8 +336,8 @@ object ProceduralPixelEngine {
         val shadow = obj.optString("shadowColor", "").trim().takeIf { it.isNotEmpty() }
             ?.let { resolveColor(it, palette, "$ctx.shadowColor") }
 
-        val x = jsonDouble(obj, "x", 0.0, "$ctx.x")
-        val y = jsonDouble(obj, "y", 0.0, "$ctx.y")
+        val x = jsonDouble(obj, "x", jsonDouble(obj, "cx", 0.0, "$ctx.cx"), "$ctx.x")
+        val y = jsonDouble(obj, "y", jsonDouble(obj, "cy", 0.0, "$ctx.cy"), "$ctx.y")
         val w = jsonDouble(obj, "w", if (type == ShapeType.PIXEL) 1.0 else 0.0, "$ctx.w")
         val h = jsonDouble(obj, "h", if (type == ShapeType.PIXEL) 1.0 else 0.0, "$ctx.h")
         if (type == ShapeType.RECT || type == ShapeType.ROUNDED_RECT || type == ShapeType.ELLIPSE) {
@@ -316,6 +359,7 @@ object ProceduralPixelEngine {
 
         val gradientDir = obj.optString("gradientDir", "vertical").trim().lowercase()
         val animate = parseAnimate(obj.optJSONObject("animate"), "$ctx.animate")
+        val effectiveRadius = if (type == ShapeType.GLOW && radius <= 0.0) 8.0 else radius
 
         return ShapeSpec(
             index = index,
@@ -324,7 +368,7 @@ object ProceduralPixelEngine {
             y = y,
             w = w,
             h = h,
-            radius = radius,
+            radius = effectiveRadius,
             x0 = x0,
             y0 = y0,
             x1 = x1,
@@ -335,14 +379,40 @@ object ProceduralPixelEngine {
             thickness = thickness,
             color = color,
             color2 = color2,
-            dither = obj.optBoolean("dither", false),
+            dither = obj.optBoolean("dither", type == ShapeType.GLOW),
             horizontalGradient = gradientDir == "horizontal",
             filled = obj.optBoolean("filled", true),
             mirrorX = obj.optBoolean("mirrorX", false),
             outline = outline,
             shadow = shadow,
-            animate = animate
+            animate = animate,
+            stepDx = jsonDouble(obj, "dx", -1.5, "$ctx.dx"),
+            stepDy = jsonDouble(obj, "dy", 0.4, "$ctx.dy"),
+            segments = intInRange(obj, "segments", 2, 32, 6),
+            waveAmp = jsonDouble(obj, "amp", 2.0, "$ctx.amp"),
+            waveCycles = jsonDouble(obj, "cycles", 1.0, "$ctx.cycles"),
+            phaseLagDeg = jsonDouble(obj, "phaseLagDeg", 100.0, "$ctx.phaseLagDeg"),
+            thicknessStart = intInRange(obj, "thicknessStart", 1, 12, 2),
+            thicknessEnd = intInRange(obj, "thicknessEnd", 1, 12, 1),
+            particleCount = intInRange(obj, "count", 1, 128, 12),
+            seed = obj.optLong("seed", 1L),
+            vxMin = jsonDouble(obj, "vxMin", -2.0, "$ctx.vxMin"),
+            vxMax = jsonDouble(obj, "vxMax", 2.0, "$ctx.vxMax"),
+            vyMin = jsonDouble(obj, "vyMin", -4.0, "$ctx.vyMin"),
+            vyMax = jsonDouble(obj, "vyMax", -1.0, "$ctx.vyMax"),
+            gravity = jsonDouble(obj, "gravity", 4.0, "$ctx.gravity"),
+            drag = jsonDouble(obj, "drag", 0.92, "$ctx.drag").coerceIn(0.1, 1.0),
+            lifeFrames = intInRange(obj, "lifeFrames", 1, 64, 6),
+            particleSize = intInRange(obj, "size", 1, 6, 1),
+            ramp = if (ramp.isNotEmpty()) ramp else intArrayOf(color)
         )
+    }
+
+    private fun parseColorRamp(arr: JSONArray?, palette: Map<String, Int>, ctx: String): IntArray {
+        if (arr == null || arr.length() == 0) return IntArray(0)
+        return IntArray(arr.length()) { i ->
+            resolveColor(arr.optString(i, ""), palette, "$ctx[$i]")
+        }
     }
 
     private fun parsePoints(arr: JSONArray?, ctx: String): List<Pair<Double, Double>> {
@@ -516,6 +586,10 @@ object ProceduralPixelEngine {
         var layerMaxX = -1
         var layerMaxY = -1
         for (shape in shapes) {
+            if (shape.type == ShapeType.WAVE_CHAIN || shape.type == ShapeType.PARTICLES) {
+                prepared.add(PreparedShape(shape, IntArray(0), IntArray(0), 0, 0, width - 1, height - 1))
+                continue
+            }
             val base = buildShapeBase(shape, width, height)
             var minX = Int.MAX_VALUE
             var minY = Int.MAX_VALUE
@@ -556,6 +630,11 @@ object ProceduralPixelEngine {
     private fun buildShapeBase(shape: ShapeSpec, width: Int, height: Int): IntArray {
         val buf = IntArray(width * height)
         when (shape.type) {
+            ShapeType.GLOW -> {
+                rasterizeGlow(shape, width, height, buf)
+                return buf
+            }
+            ShapeType.WAVE_CHAIN, ShapeType.PARTICLES -> return buf
             ShapeType.RECT, ShapeType.ROUNDED_RECT, ShapeType.ELLIPSE, ShapeType.POLYGON -> {
                 val bounds = geometryBounds(shape)
                 val bx0 = max(0, floor(bounds[0]).toInt() - 1)
@@ -914,6 +993,15 @@ object ProceduralPixelEngine {
             val dx = anim.offsetX?.valueAt(frame, frameCount, 0.0) ?: 0.0
             val dy = (anim.offsetY?.valueAt(frame, frameCount, 0.0) ?: 0.0) +
                 bounceOffset(anim, frame, frameCount)
+
+            if (ps.spec.type == ShapeType.WAVE_CHAIN) {
+                rasterizeWaveChain(ps.spec, frame, frameCount, dx, dy, width, height, out)
+                continue
+            }
+            if (ps.spec.type == ShapeType.PARTICLES) {
+                rasterizeParticles(ps.spec, frame, frameCount, dx, dy, width, height, out)
+                continue
+            }
             val squash = squashScale(anim.squashAmp, frame, frameCount)
             val sx = squash.first * (anim.scaleX?.valueAt(frame, frameCount, 1.0) ?: 1.0)
             val sy = squash.second * (anim.scaleY?.valueAt(frame, frameCount, 1.0) ?: 1.0)
@@ -966,5 +1054,164 @@ object ProceduralPixelEngine {
             }
         }
         return out
+    }
+
+    /** Bayer-dithered radial glow centered at (x, y) with radius. */
+    private fun rasterizeGlow(shape: ShapeSpec, width: Int, height: Int, out: IntArray) {
+        val r = shape.radius
+        if (r <= 0.0) return
+        val baseAlpha = (shape.color ushr 24) and 0xFF
+        if (baseAlpha == 0) return
+        val rgb = shape.color and 0x00FFFFFF
+        val minX = max(0, floor(shape.x - r).toInt())
+        val maxX = min(width - 1, ceil(shape.x + r).toInt())
+        val minY = max(0, floor(shape.y - r).toInt())
+        val maxY = min(height - 1, ceil(shape.y + r).toInt())
+        for (py in minY..maxY) {
+            val dy = (py + 0.5) - shape.y
+            val row = py * width
+            for (px in minX..maxX) {
+                val dx = (px + 0.5) - shape.x
+                val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                if (dist > r) continue
+                val falloff = (1.0 - dist / r).let { it * it }
+                if (shape.dither) {
+                    if (falloff <= bayer4Threshold(px, py)) continue
+                    val alpha = max(1, (baseAlpha * falloff).roundToInt().coerceIn(0, 255))
+                    out[row + px] = srcOver(out[row + px], (alpha shl 24) or rgb)
+                } else {
+                    val alpha = (baseAlpha * falloff).roundToInt().coerceIn(0, 255)
+                    if (alpha > 0) out[row + px] = srcOver(out[row + px], (alpha shl 24) or rgb)
+                }
+            }
+        }
+    }
+
+    /** Traveling-wave cloth/scarf/cape/hair dot-chain with anchored root at segment 0. */
+    private fun rasterizeWaveChain(
+        shape: ShapeSpec,
+        frame: Int,
+        frameCount: Int,
+        dxAnim: Double,
+        dyAnim: Double,
+        width: Int,
+        height: Int,
+        out: IntArray
+    ) {
+        val segs = shape.segments.coerceAtLeast(2)
+        val t = if (frameCount <= 1) 0.0 else frame.toDouble() / frameCount
+        val len = kotlin.math.sqrt(shape.stepDx * shape.stepDx + shape.stepDy * shape.stepDy).coerceAtLeast(1e-6)
+        // Unit perpendicular vector so the wave oscillates across the chain's travel axis.
+        val perpX = -shape.stepDy / len
+        val perpY = shape.stepDx / len
+        val phaseLagRad = shape.phaseLagDeg * PI / 180.0
+        val temp = IntArray(width * height)
+
+        for (i in 0 until segs) {
+            val frac = i.toDouble() / (segs - 1)
+            val wave = if (i == 0) 0.0 else sin(2.0 * PI * shape.waveCycles * t - i * phaseLagRad) * shape.waveAmp * frac
+            val cx = shape.x + dxAnim + shape.stepDx * i + perpX * wave
+            val cy = shape.y + dyAnim + shape.stepDy * i + perpY * wave
+            val thick = (shape.thicknessStart + (shape.thicknessEnd - shape.thicknessStart) * frac)
+                .roundToInt().coerceAtLeast(1)
+            val rad = thick / 2.0
+            val x0 = max(0, floor(cx - rad).toInt())
+            val x1 = min(width - 1, ceil(cx + rad).toInt())
+            val y0 = max(0, floor(cy - rad).toInt())
+            val y1 = min(height - 1, ceil(cy + rad).toInt())
+            for (py in y0..y1) {
+                val row = py * width
+                for (px in x0..x1) {
+                    val ddx = (px + 0.5) - cx
+                    val ddy = (py + 0.5) - cy
+                    if (ddx * ddx + ddy * ddy <= rad * rad + 0.25) {
+                        temp[row + px] = shape.color
+                    }
+                }
+            }
+        }
+
+        // Optional 4-neighbor outline around the chain silhouette.
+        val outlineColor = shape.outline
+        if (outlineColor != null) {
+            for (y in 0 until height) {
+                val row = y * width
+                for (x in 0 until width) {
+                    if (temp[row + x] != 0) continue
+                    val touches = (x > 0 && temp[row + x - 1] != 0) ||
+                        (x + 1 < width && temp[row + x + 1] != 0) ||
+                        (y > 0 && temp[row - width + x] != 0) ||
+                        (y + 1 < height && temp[row + width + x] != 0)
+                    if (touches) out[row + x] = srcOver(out[row + x], outlineColor)
+                }
+            }
+        }
+        for (idx in temp.indices) {
+            if (temp[idx] != 0) out[idx] = srcOver(out[idx], temp[idx])
+        }
+    }
+
+    /** Deterministic seeded particle emitter (sparks, embers, dust) with gravity, drag & color ramp. */
+    private fun rasterizeParticles(
+        shape: ShapeSpec,
+        frame: Int,
+        frameCount: Int,
+        dxAnim: Double,
+        dyAnim: Double,
+        width: Int,
+        height: Int,
+        out: IntArray
+    ) {
+        val life = shape.lifeFrames.coerceAtLeast(1)
+        val ramp = if (shape.ramp.isNotEmpty()) shape.ramp else intArrayOf(shape.color)
+        val dt = 1.0 / max(1, frameCount)
+        var rng = shape.seed xor -7046029254386353131L
+
+        fun nextUnit(): Double {
+            // SplitMix64 step — 100% deterministic across JVMs and Android.
+            rng += -7046029254386353131L
+            var z = rng
+            z = (z xor (z ushr 30)) * -4658895280553007687L
+            z = (z xor (z ushr 27)) * -7723592293110705685L
+            z = z xor (z ushr 31)
+            return ((z ushr 11).toDouble()) / (1L shl 53).toDouble()
+        }
+
+        for (i in 0 until shape.particleCount) {
+            val vx0 = shape.vxMin + (shape.vxMax - shape.vxMin) * nextUnit()
+            val vy0 = shape.vyMin + (shape.vyMax - shape.vyMin) * nextUnit()
+            val spawnOffset = (nextUnit() * life).toInt()
+            val jitterX = (nextUnit() - 0.5) * 2.0
+            val jitterY = (nextUnit() - 0.5) * 2.0
+
+            val age = (frame + spawnOffset) % life
+            var px = shape.x + dxAnim + jitterX
+            var py = shape.y + dyAnim + jitterY
+            var vx = vx0
+            var vy = vy0
+            for (step in 0 until age) {
+                px += vx
+                py += vy
+                vx *= shape.drag
+                vy = vy * shape.drag + shape.gravity * dt * 2.0
+            }
+
+            val progress = age.toDouble() / max(1, life - 1)
+            val colorIdx = (progress * (ramp.size - 1)).roundToInt().coerceIn(0, ramp.size - 1)
+            val color = ramp[colorIdx]
+            val ix = px.roundToInt()
+            val iy = py.roundToInt()
+            val sz = shape.particleSize
+            for (oy in 0 until sz) {
+                val yy = iy + oy
+                if (yy < 0 || yy >= height) continue
+                val row = yy * width
+                for (ox in 0 until sz) {
+                    val xx = ix + ox
+                    if (xx < 0 || xx >= width) continue
+                    out[row + xx] = srcOver(out[row + xx], color)
+                }
+            }
+        }
     }
 }

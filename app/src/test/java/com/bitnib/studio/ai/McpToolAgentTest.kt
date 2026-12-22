@@ -376,13 +376,15 @@ class McpToolAgentTest {
     fun proModeLoadsFullToolsetRaiseStepFloorAndAddsWorkflowGuide() = runBlocking {
         val target = FakeTarget()
         val proto = protocol(target)
-        val alwaysCall = ChatResponse(
+        val toolStep = ChatResponse(
             content = null,
             toolCalls = listOf(toolCall("call_draw", "draw_grid", """{"palette":{"A":"#00FF00"},"rows":["A"]}""")),
             finishReason = "tool_calls",
             usage = TokenUsage(1, 1, 2)
         )
-        val client = ScriptedClient(listOf(alwaysCall))
+        val doneReply = ChatResponse("Done!", emptyList(), "stop", TokenUsage(1, 1, 2))
+        val scripted = List(20) { toolStep } + doneReply
+        val client = ScriptedClient(scripted)
         val agent = McpToolAgent(
             client,
             proto,
@@ -391,11 +393,11 @@ class McpToolAgentTest {
         )
         val result = agent.run(history = emptyList(), userPrompt = "walk cycle")
 
-        // Pro Mode overrides compactToolSet and enforces a 16-step floor.
-        assertTrue(result.stoppedByStepLimit)
-        assertEquals(McpToolAgent.PRO_MODE_MIN_TOOL_STEPS, result.steps)
-        assertEquals(McpToolAgent.PRO_MODE_MIN_TOOL_STEPS, client.requests.size)
-        assertTrue(result.finalText.contains("max tool steps limit (16)"))
+        // Pro Mode overrides compactToolSet and removes the maxToolSteps limit.
+        assertFalse(result.stoppedByStepLimit)
+        assertEquals(21, result.steps)
+        assertEquals(21, client.requests.size)
+        assertEquals("Done!", result.finalText)
 
         val first = client.requests.first()
         assertTrue(first.tools.any { it.name == "export_gif" })

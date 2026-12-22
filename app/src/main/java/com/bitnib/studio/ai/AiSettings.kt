@@ -103,7 +103,8 @@ data class AiSettings(
     val verbosity: AiVerbosity = AiVerbosity.BALANCED,
     val pixelArtGuide: Boolean = true,
     val proMode: Boolean = false,
-    val reasoningEffort: AiReasoningEffort = AiReasoningEffort.AUTO
+    val reasoningEffort: AiReasoningEffort = AiReasoningEffort.AUTO,
+    val enabledSkills: Set<AiSkillId> = emptySet()
 ) {
     fun sanitized(): AiSettings {
         val (baseWithoutInlineKey, inlineKey) = AiEndpoints.splitInlineKey(baseUrl)
