@@ -1,5 +1,7 @@
 package com.bitnib.studio.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,9 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -23,6 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,29 +55,97 @@ fun ImportPngLayerDialog(
     var layerName by remember { mutableStateOf("Imported PNG") }
     var fitToCanvas by remember { mutableStateOf(image.width != canvasW || image.height != canvasH) }
     var quantize by remember { mutableStateOf(QuantizeMode.NONE) }
+    val preview = remember(image) {
+        runCatching {
+            Bitmap.createBitmap(image.argbPixels, image.width, image.height, Bitmap.Config.ARGB_8888)
+                .asImageBitmap()
+        }.getOrNull()
+    }
+    val ditherOn = quantize == QuantizeMode.BAYER_4X4
+    val quantizeLabel = when (quantize) {
+        QuantizeMode.NONE -> "original colors"
+        QuantizeMode.NEAREST -> "nearest palette"
+        QuantizeMode.BAYER_4X4 -> "Bayer 4×4 dither"
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = StudioColors.Panel,
-        title = { Text("Import PNG as Layer") },
+        modifier = Modifier.width(StudioTokens.DialogWidth),
+        title = {
+            Column {
+                Text("Import Image", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Scale & quantize image to canvas", fontSize = 10.5.sp, color = StudioColors.TextMuted)
+            }
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Preview card + real source dimensions.
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(88.dp)
+                        .clip(StudioTokens.CardShape)
+                        .background(StudioColors.Bg)
+                        .border(StudioTokens.FlatOutline, StudioColors.Border, StudioTokens.CardShape)
+                        .padding(4.dp)
+                ) {
+                    if (preview != null) {
+                        Image(
+                            bitmap = preview,
+                            contentDescription = "Import preview",
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
                 Text(
-                    "Source: ${image.width}×${image.height}  •  Canvas: ${canvasW}×${canvasH}",
+                    "Source: ${image.width}×${image.height}",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     color = StudioColors.TextMuted
                 )
                 OutlinedTextField(
                     value = layerName,
                     onValueChange = { layerName = it },
-                    label = { Text("Layer Name") },
+                    label = { Text("Layer Name", fontSize = 10.sp) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                // Scaling filter (engine always samples nearest-neighbour for crisp pixels).
+                Text(
+                    "Scaling Filter",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StudioColors.TextMuted
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(StudioColors.PanelElevated)
+                        .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        "Nearest Neighbor (Pixel Art)",
+                        fontSize = 11.5.sp,
+                        color = StudioColors.TextPrimary,
+                        maxLines = 1
+                    )
+                }
+                // Fit mode
+                Text(
+                    "Fit Mode",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StudioColors.TextMuted
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OptionChip(
-                        label = "Fit Canvas (${canvasW}×${canvasH})",
+                        label = "Fit to Canvas",
                         selected = fitToCanvas,
                         modifier = Modifier.weight(1f)
                     ) { fitToCanvas = true }
@@ -78,28 +155,75 @@ fun ImportPngLayerDialog(
                         modifier = Modifier.weight(1f)
                     ) { fitToCanvas = false }
                 }
+                // Color quantization
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Checkbox(
+                        checked = quantize != QuantizeMode.NONE,
+                        onCheckedChange = { on ->
+                            quantize = if (on) QuantizeMode.NEAREST else QuantizeMode.NONE
+                        }
+                    )
+                    Text(
+                        "Color Quantization (Reduce palette)",
+                        fontSize = 11.sp,
+                        color = StudioColors.TextPrimary
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OptionChip(
+                        label = "Nearest Palette",
+                        selected = quantize == QuantizeMode.NEAREST,
+                        modifier = Modifier.weight(1f)
+                    ) { quantize = QuantizeMode.NEAREST }
+                    OptionChip(
+                        label = "Original",
+                        selected = quantize == QuantizeMode.NONE,
+                        modifier = Modifier.weight(1f)
+                    ) { quantize = QuantizeMode.NONE }
+                }
+                // Dithering (Bayer 4×4 ordered dither); Floyd-Steinberg is not supported by the
+                // import engine, so only real modes are offered.
                 Text(
-                    "Palette Quantizer",
-                    fontSize = 11.sp,
+                    "Dithering",
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = StudioColors.TextMuted
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    QuantizeMode.entries.forEach { mode ->
-                        OptionChip(
-                            label = mode.label,
-                            selected = quantize == mode,
-                            modifier = Modifier.weight(1f)
-                        ) { quantize = mode }
+                    OptionChip(
+                        label = "Bayer 4×4",
+                        selected = ditherOn,
+                        modifier = Modifier.weight(1f)
+                    ) { quantize = QuantizeMode.BAYER_4X4 }
+                    OptionChip(
+                        label = "None",
+                        selected = !ditherOn,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (ditherOn) quantize = QuantizeMode.NONE
                     }
                 }
+                Text(
+                    "Target Output: ${if (fitToCanvas) "${canvasW}×${canvasH}" else "${image.width}×${image.height}"} pixels, $quantizeLabel",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StudioColors.TextPrimary
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                onImport(layerName.trim().ifBlank { "Imported PNG" }, fitToCanvas, quantize)
-            }) {
-                Text("Import Layer")
+            Button(
+                onClick = {
+                    onImport(layerName.trim().ifBlank { "Imported PNG" }, fitToCanvas, quantize)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentPrimary)
+            ) {
+                Text("Import to Layer", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
         },
         dismissButton = {

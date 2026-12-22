@@ -70,12 +70,13 @@ fun AppUpdateDialog(
         contentColor = StudioColors.TextPrimary
     ) {
         ImmersiveDialogEffect()
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
-                .fillMaxWidth()
+                .width(StudioTokens.DialogWidth)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 6.dp)
         ) {
             when (state) {
                 is UpdateCheckState.Available -> AvailableContent(
@@ -127,6 +128,7 @@ fun AppUpdateDialog(
 
             // Gesture-bar clearance so the primary buttons are never blocked.
             Spacer(Modifier.height(72.dp))
+        }
         }
     }
 }

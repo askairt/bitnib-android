@@ -40,11 +40,11 @@ Spec: `.agents/rules/bitnib-ui-spec.md` + `docs/design-specs/01..06`
 - [x] Commit: `refactor(ui): phase 4 AI, floating keyboard, MCP bridge, and theme picker`
 
 ## Phase 5 — Manual, App Update & Import Dialogs
-- [ ] `ManualSheet.kt` — 300dp, search field, tabbed reference sections
-- [ ] `AppUpdateDialog.kt` — 320dp, version/changelog hierarchy, primary action wired to real update state
-- [ ] `ImportImageDialog.kt` — 320dp, scaling filter, fit mode, quantization, dithering
-- [ ] Verify: `assembleDebug`
-- [ ] Commit: `refactor(ui): phase 5 manual, update, and import dialogs`
+- [x] `ManualSheet.kt` — 300dp, search field, tabbed reference sections (real `BuildConfig.VERSION_NAME` badge)
+- [x] `AppUpdateDialog.kt` — 320dp, version/changelog hierarchy, primary action wired to real update state
+- [x] `ImportImageDialog.kt` — 320dp, scaling filter, fit mode, quantization, dithering
+- [x] Verify: `assembleDebug`
+- [x] Commit: `refactor(ui): phase 5 manual, update, and import dialogs`
 
 ## Phase 6 — Final Audit
 - [ ] Full `assembleDebug testDebugUnitTest`

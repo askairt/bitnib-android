@@ -2,8 +2,10 @@ package com.bitnib.studio.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +40,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bitnib.studio.BuildConfig
 
 private data class ManualEntry(
     val title: String,
@@ -211,11 +214,12 @@ fun ManualSheet(onDismiss: () -> Unit) {
         contentColor = StudioColors.TextPrimary
     ) {
         ImmersiveDialogEffect()
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .width(StudioTokens.ManualSheetWidth)
                 .heightIn(max = 620.dp)
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -233,7 +237,7 @@ fun ManualSheet(onDismiss: () -> Unit) {
                     Text("Bitnib User Manual", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
                 Text(
-                    "v0.6.0",
+                    "v${BuildConfig.VERSION_NAME}",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = StudioColors.AccentMcp,
@@ -249,26 +253,46 @@ fun ManualSheet(onDismiss: () -> Unit) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search tools, gestures, layers, MCP...", fontSize = 12.sp) },
+                placeholder = { Text("Search documentation...", fontSize = 12.sp) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(Modifier.height(8.dp))
 
+            // Tabbed reference sections with active accent underline.
             Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
             ) {
                 MANUAL_CATEGORIES.forEachIndexed { idx, label ->
-                    QuickTogglePill(
-                        label = label,
-                        active = query.isEmpty() && selectedCategory == idx
+                    val active = query.isEmpty() && selectedCategory == idx
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable {
+                                searchQuery = ""
+                                selectedCategory = idx
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        searchQuery = ""
-                        selectedCategory = idx
+                        Text(
+                            label,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (active) StudioColors.AccentMcp else StudioColors.TextMuted,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(34.dp)
+                                .height(2.dp)
+                                .background(if (active) StudioColors.AccentMcp else androidx.compose.ui.graphics.Color.Transparent)
+                        )
                     }
                 }
             }
@@ -306,6 +330,7 @@ fun ManualSheet(onDismiss: () -> Unit) {
                     Text("Close")
                 }
             }
+        }
         }
     }
 }
