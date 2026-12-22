@@ -172,7 +172,8 @@ class PixelCanvasView(
         cursorX = spriteW / 2
         cursorY = spriteH / 2
         if (width > 0 && height > 0) {
-            val margin = 0.84f
+            // 0.78 keeps the sprite's left/right border clear of the floating DRAW/ERASE/PICK pad.
+            val margin = 0.78f
             pixelsPerSpritePx = minOf(width * margin / spriteW, height * margin / spriteH)
                 .coerceIn(2f, 96f)
         }
@@ -193,7 +194,7 @@ class PixelCanvasView(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (oldw == 0 && oldh == 0 && w > 0 && h > 0) {
-            val margin = 0.84f
+            val margin = 0.78f
             pixelsPerSpritePx = minOf(w * margin / spriteW, h * margin / spriteH)
                 .coerceIn(2f, 96f)
         }

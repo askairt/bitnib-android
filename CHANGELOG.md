@@ -2,6 +2,33 @@
 
 All notable changes to **Bitnib** (`com.bitnib.studio`) are documented in this file.
 
+## [0.12.0] - 2026-12-22 (Hybrid Landscape/Portrait Workspace Overhaul)
+
+### Added
+- **Edge-to-Edge Cutout-Aware Top Bar (`CutoutLayout.kt`, `TopStudioBar.kt`)**:
+  - Full-bleed `44dp` top bar whose background extends behind the camera punch-hole/notch; portrait splits its controls around the centered camera rect, landscape keeps controls clear of side cutouts while the canvas spans edge-to-edge.
+  - Left: `Bitnib` + Undo/Redo (+ Fit and Smart Cursor toggle in landscape, `Frames` in portrait); center: `32×32 (16, 16)` telemetry badge (landscape); right: `Frames ▾`, sidebar/preview toggles, `● MCP` pill and `⋮` menu.
+  - Inset active-toggle highlight pills + compact portrait buttons so adjacent toolbar icons never overlap or clip against the punch-hole region.
+- **Floating Collapsible `TOOLS` Folder (`VerticalToolRail.kt`)**:
+  - Landscape floating folder card at the canvas' top-left expands a 3-column tool grid out to the right (tap again to hide) while the canvas keeps the full width; footer holds the active swatch + brush-size cycler.
+  - `Draw` always remains in the tool list and dock; `Erase`/`Pick` stay deduplicated on the Smart Cursor pad.
+- **`View ▾ | Grid ▾ | Symmetry ▾` Pill Bar (`FloatingPanels.kt`)**:
+  - Low-profile floating pill bar centered at the top of the canvas workspace with three dropdown popovers (`View`: PP, Tile, 3×3, Ghost/Onion, Draw:L/R • `Grid`: Grid, TGrid • `Symmetry`: SymH, SymV) using neutral toggle fills so the coral accent stays reserved for active tool/frame/selection.
+- **Resizable 4-Tab Right Sidebar (`DockedSidePanel.kt`, `ColorPickerSheet.kt`, `AiChatSheet.kt`, `AiSettingsSheet.kt`)**:
+  - `Palette | Layers | Preview | AI` tabs beside the canvas on wide screens; drag the left-edge grip pill to resize `180dp → min(66% width, 640dp)`, double-tap resets, width persisted in `bitnib_prefs`.
+  - `Palette` opens the full **Color & Palette Studio inline** (`ColorStudioContent`, compacted for narrow panels) above a sticky `1px–5px` brush-size + `L1 · F1/1` footer; `Layers` hosts the full Timeline & Layers detail (cel matrix, layer ops, tags); `AI` hosts chat + inline AI settings.
+  - Portrait opens AI Chat, AI Settings and Color Studio as non-blocking right-hand overlay sidebars (no dark scrim) so the canvas stays visible.
+- **Blender-Style Bottom `Timeline` Dock (`DockedTimelinePanel.kt`, `TimelineLayersSheet.kt`)**:
+  - Hidden by default, toggled via `Frames ▾` in the top bar; docked to the workspace column (workspace width) so the right sidebar stays full height from top bar to bottom edge.
+  - Compact strip by default (`140dp` landscape / `170dp` portrait: header, frame chips, active-layer controls); drag the top grip pill past `208dp` to swap in the full cel matrix (`TimelineLayersContent`), double-tap resets, `⌄` collapses; height persisted in `bitnib_prefs`.
+- **Workspace Layout Persistence (`StudioViewModel.kt`)**: sidebar width, `TOOLS` folder state and timeline dock height saved/restored via `bitnib_prefs` (same file as theme + UI scale).
+- **Code Hygiene**: `.gitattributes` (`eol=lf` + binary rules); `StudioScreen.kt` split into `TopStudioBar.kt`, `FloatingPanels.kt` and `DockedTimelinePanel.kt` with unchanged behavior; `aiChatContent`/`aiSettingsContent`/`colorStudioContent`/`timelineLayersContent` reusable content composables.
+- **Docs**: `ManualSheet` entries for the edge-to-edge top bar, floating `TOOLS` folder, pill bar, resizable 4-tab sidebar and bottom Timeline dock; fresh v0.12.0 screenshots in `docs/media/05–09`.
+
+### Changed
+- Canvas fit margin softened to `0.78f` so the floating Smart Cursor `PICK` button never bleeds over the sprite border.
+- Improved dark scroll-grip affordances on the sidebar (`3×44dp` pill) and timeline dock (`44×4dp` pill).
+
 ## [0.11.0] - 2026-12-21 (Pro Mode v1 — Procedural Pixel & Animation Engine)
 
 ### Added

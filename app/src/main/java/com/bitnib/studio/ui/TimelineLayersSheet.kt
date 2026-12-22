@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -53,6 +54,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,6 +120,34 @@ fun TimelineLayersSheet(
     vm: StudioViewModel,
     onDismiss: () -> Unit
 ) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.Panel,
+        contentColor = StudioColors.TextPrimary
+    ) {
+        ImmersiveDialogEffect()
+        TimelineLayersContent(
+            vm = vm,
+            onDone = onDismiss,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+    }
+}
+
+/**
+ * Reusable Timeline & Layers detail (cel matrix, layer list, tags, playback). Hosted in the modal
+ * sheet wrapper and in the bottom-docked, vertically resizable timeline panel.
+ */
+@Composable
+fun TimelineLayersContent(
+    vm: StudioViewModel,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    showCollapseButton: Boolean = true
+) {
     val info = vm.spriteInfo
     val activeLayerObj = info.layers.getOrNull(info.activeLayer)
     val activeFrameObj = info.frames.getOrNull(info.activeFrame)
@@ -138,17 +170,8 @@ fun TimelineLayersSheet(
         14 to "Add"
     )
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = StudioColors.Panel,
-        contentColor = StudioColors.TextPrimary
-    ) {
-        ImmersiveDialogEffect()
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp)
+            modifier = modifier.verticalScroll(rememberScrollState())
         ) {
             // Header: Frames & Layers + Quick Playback / Ghost / Add Frame
             Row(
@@ -196,6 +219,16 @@ fun TimelineLayersSheet(
                     }
                     IconButton(onClick = { vm.addFrame(copyActive = true) }, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate frame", modifier = Modifier.size(18.dp))
+                    }
+                    if (showCollapseButton) {
+                        IconButton(onClick = onDone, modifier = Modifier.size(30.dp)) {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Collapse timeline",
+                                tint = StudioColors.TextMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -715,7 +748,6 @@ fun TimelineLayersSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
-        }
     }
 
     val layerToRename = renamingLayerIndex
@@ -835,4 +867,155 @@ private fun AddTagDialog(
             }
         }
     )
+}
+
+/**
+ * Slim bottom timeline strip (Blender-style): header + playback/frame buttons, frame chips and
+ * active-layer quick controls. Shown while the bottom panel is compact; drag the top handle up
+ * past the expand threshold to reveal the full cel matrix (also hosted in the sidebar Layers tab).
+ */
+@Composable
+fun TimelineCompactStrip(
+    vm: StudioViewModel,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val info = vm.spriteInfo
+    val activeLayer = info.layers.getOrNull(info.activeLayer)
+    val frameScroll = rememberScrollState()
+    LaunchedEffect(info.activeFrame) {
+        runCatching { frameScroll.animateScrollTo(info.activeFrame * 64) }
+    }
+    val ghostLabel = when (vm.canvasConfig.onionMode) {
+        1 -> "Ghost:Prev"
+        2 -> "Ghost:Both"
+        else -> "Ghost:Off"
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+    ) {
+        // Header: title, ghost, playback, add/duplicate frame, collapse
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(
+                Icons.Default.Layers,
+                contentDescription = null,
+                tint = StudioColors.TextMuted,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                "Timeline (${info.layerCount}L × ${info.frameCount}F)",
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                color = StudioColors.TextPrimary,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            QuickTogglePill(ghostLabel, vm.canvasConfig.onionMode > 0) { vm.cycleOnionMode() }
+            IconButton(onClick = { vm.togglePlayback() }, modifier = Modifier.size(30.dp)) {
+                Icon(
+                    imageVector = if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = "Play/Pause",
+                    tint = StudioColors.AccentPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            IconButton(onClick = { vm.addFrame(copyActive = false) }, modifier = Modifier.size(30.dp)) {
+                Icon(Icons.Default.Add, contentDescription = "Add blank frame", modifier = Modifier.size(18.dp))
+            }
+            IconButton(onClick = { vm.addFrame(copyActive = true) }, modifier = Modifier.size(30.dp)) {
+                Icon(
+                    Icons.Default.ContentCopy,
+                    contentDescription = "Duplicate frame",
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            IconButton(onClick = onDone, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Collapse timeline",
+                    tint = StudioColors.TextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        // Frame chips (active frame uses AccentPrimary)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(frameScroll)
+        ) {
+            info.frames.forEach { frame ->
+                val active = frame.index == info.activeFrame
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (active) StudioColors.AccentPrimary else StudioColors.PanelElevated)
+                        .border(
+                            1.dp,
+                            if (active) StudioColors.AccentPrimary else StudioColors.Border,
+                            RoundedCornerShape(6.dp)
+                        )
+                        .clickable { vm.selectFrame(frame.index) }
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        "F${frame.index + 1}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) Color.White else StudioColors.TextPrimary
+                    )
+                }
+            }
+        }
+
+        // Active layer quick controls
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                "L${info.activeLayer + 1} · ${activeLayer?.name ?: "Layer"}",
+                fontSize = 11.sp,
+                color = StudioColors.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (activeLayer != null) {
+                IconButton(onClick = { vm.toggleLayerVisibility(activeLayer.index) }, modifier = Modifier.size(26.dp)) {
+                    Icon(
+                        imageVector = if (activeLayer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        contentDescription = "Toggle Visibility",
+                        tint = if (activeLayer.visible) StudioColors.TextPrimary else StudioColors.TextMuted,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                IconButton(onClick = { vm.toggleLayerLocked(activeLayer.index) }, modifier = Modifier.size(26.dp)) {
+                    Icon(
+                        imageVector = if (activeLayer.locked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = "Toggle Lock",
+                        tint = if (activeLayer.locked) StudioColors.AccentPrimary else StudioColors.TextMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Text(
+                    "${(activeLayer.opacity * 100 / 255)}%",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    color = StudioColors.TextMuted
+                )
+            }
+            QuickTogglePill("+ Layer", false) { vm.addLayer() }
+        }
+    }
 }

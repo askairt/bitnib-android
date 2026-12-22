@@ -8,8 +8,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -26,6 +30,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -97,6 +102,39 @@ fun ColorPickerSheet(
     onExportPaletteGpl: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = StudioColors.Panel,
+        contentColor = StudioColors.TextPrimary
+    ) {
+        ImmersiveDialogEffect()
+        ColorStudioContent(
+            vm = vm,
+            onImportPalette = onImportPalette,
+            onExportPaletteGpl = onExportPaletteGpl,
+            onDone = onDismiss,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+    }
+}
+
+/**
+ * Reusable Color & Palette Studio (HSV/alpha sliders, hue-shifted ramp, sprite palette remap,
+ * presets & imports). Hosted in-place inside the docked sidebar Palette tab and inside the portrait
+ * right-hand overlay sidebar so palette edits no longer cover the canvas with a modal sheet.
+ */
+@Composable
+fun ColorStudioContent(
+    vm: StudioViewModel,
+    onImportPalette: () -> Unit,
+    onExportPaletteGpl: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+    showBackHeader: Boolean = true
+) {
     val initArgb = vm.canvasConfig.colorArgb
     val paletteArgb = remember(vm.spriteInfo.paletteHex) {
         vm.spriteInfo.paletteHex.map { parseHexToArgbInt(it) }
@@ -127,18 +165,31 @@ fun ColorPickerSheet(
     var showSavePaletteDialog by remember { mutableStateOf(false) }
     var savePaletteName by remember { mutableStateOf("") }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = StudioColors.Panel,
-        contentColor = StudioColors.TextPrimary
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState())
     ) {
-        ImmersiveDialogEffect()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
+        if (showBackHeader) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                IconButton(onClick = onDone, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = StudioColors.TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Text(
+                    "Color & Palette",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = StudioColors.TextPrimary
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+        }
             // Color Mode Header + Convert Toggle
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -150,10 +201,14 @@ fun ColorPickerSheet(
                     active = isIndexed,
                     onClick = { vm.convertColorMode(!isIndexed) }
                 )
-                OutlinedButton(onClick = { vm.convertColorMode(!isIndexed) }) {
+                OutlinedButton(
+                    onClick = { vm.convertColorMode(!isIndexed) },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
                     Text(
                         if (isIndexed) "Convert to RGBA" else "Convert to Indexed",
-                        fontSize = 11.sp
+                        fontSize = 10.5.sp,
+                        maxLines = 1
                     )
                 }
             }
@@ -165,7 +220,10 @@ fun ColorPickerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
@@ -173,9 +231,8 @@ fun ColorPickerSheet(
                             .background(Color(previewArgb))
                             .border(2.dp, Color.White, RoundedCornerShape(8.dp))
                     )
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
                     Column {
-                        Text("Color & Palette", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         val aByte = (previewArgb ushr 24) and 0xFF
                         val rByte = (previewArgb ushr 16) and 0xFF
                         val gByte = (previewArgb ushr 8) and 0xFF
@@ -188,19 +245,29 @@ fun ColorPickerSheet(
                         Text(
                             hexLabel,
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            color = StudioColors.TextMuted
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = StudioColors.TextPrimary,
+                            maxLines = 1
+                        )
+                        Text(
+                            if (isIndexed) "Indexed color" else "RGBA color",
+                            fontSize = 10.sp,
+                            color = StudioColors.TextMuted,
+                            maxLines = 1
                         )
                     }
                 }
+                Spacer(Modifier.width(6.dp))
                 Button(
                     onClick = {
                         vm.selectColor(previewArgb)
-                        onDismiss()
+                        onDone()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentPrimary)
+                    colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentPrimary),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Text("Use Color", fontWeight = FontWeight.Bold)
+                    Text("Use Color", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
                 }
             }
 
@@ -215,16 +282,13 @@ fun ColorPickerSheet(
             Spacer(Modifier.height(10.dp))
 
             // Sprite Palette Swatches & Live Remap / Replace
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text("Sprite Palette (${paletteArgb.size})", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                 Text(
                     if (isIndexed) "Indexed: Update live-recolors" else "Tap swatch to pick or remap",
-                    fontSize = 11.sp,
-                    color = StudioColors.TextMuted
+                    fontSize = 10.sp,
+                    color = StudioColors.TextMuted,
+                    maxLines = 1
                 )
             }
             Spacer(Modifier.height(6.dp))
@@ -295,11 +359,14 @@ fun ColorPickerSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Hue-Shifted Ramp", fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                OutlinedButton(onClick = {
-                    vm.appendRampToPalette(rampColors)
-                    vm.selectColor(previewArgb)
-                }) {
-                    Text("+ Add Ramp to Palette", fontSize = 11.sp)
+                OutlinedButton(
+                    onClick = {
+                        vm.appendRampToPalette(rampColors)
+                        vm.selectColor(previewArgb)
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text("Add Ramp", fontSize = 10.5.sp, maxLines = 1)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -313,7 +380,7 @@ fun ColorPickerSheet(
                             .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
                             .clickable {
                                 vm.selectColor(argb)
-                                onDismiss()
+                                onDone()
                             }
                     )
                 }
@@ -356,37 +423,40 @@ fun ColorPickerSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = { vm.extractPaletteFromSprite() },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Extract from Sprite", fontSize = 11.sp)
+                    Text("Extract from Sprite", fontSize = 10.sp, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = {
                         savePaletteName = ""
                         showSavePaletteDialog = true
                     },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Save Preset", fontSize = 11.sp)
+                    Text("Save Preset", fontSize = 10.sp, maxLines = 1)
                 }
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onImportPalette,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Import (.gpl/.hex/.pal)", fontSize = 11.sp)
+                    Text("Import (.gpl/.hex/.pal)", fontSize = 10.sp, maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = onExportPaletteGpl,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Export .gpl", fontSize = 11.sp)
+                    Text("Export .gpl", fontSize = 10.sp, maxLines = 1)
                 }
             }
             Spacer(Modifier.height(16.dp))
-        }
     }
 
     if (showSavePaletteDialog) {

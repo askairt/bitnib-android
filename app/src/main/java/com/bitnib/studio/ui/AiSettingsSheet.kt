@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -61,11 +63,7 @@ fun AiSettingsSheet(
     vm: AiChatViewModel,
     onDismiss: () -> Unit
 ) {
-    var draft by remember(vm.settings) { mutableStateOf(vm.settings) }
-    var showKey by remember { mutableStateOf(false) }
-    var modelFilter by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -73,19 +71,55 @@ fun AiSettingsSheet(
         contentColor = StudioColors.TextPrimary
     ) {
         ImmersiveDialogEffect()
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        AiSettingsContent(
+            vm = vm,
+            onDone = onDismiss,
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .fillMaxHeight(0.92f)
                 .padding(horizontal = 16.dp)
-        ) {
-            Text(
-                "AI Settings",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                color = StudioColors.TextPrimary
-            )
+        )
+    }
+}
+
+/**
+ * Reusable AI settings UI. Hosted in-place inside the docked AI sidebar and the portrait overlay
+ * sidebar so opening settings never covers the canvas with a modal sheet.
+ */
+@Composable
+fun AiSettingsContent(
+    vm: AiChatViewModel,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var draft by remember(vm.settings) { mutableStateOf(vm.settings) }
+    var showKey by remember { mutableStateOf(false) }
+    var modelFilter by remember { mutableStateOf("") }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier.verticalScroll(rememberScrollState())
+    ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                IconButton(onClick = onDone, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back to chat",
+                        tint = StudioColors.TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Text(
+                    "AI Settings",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = StudioColors.TextPrimary
+                )
+            }
 
             SettingsLabel("PROVIDER PRESET")
             Row(
@@ -348,7 +382,7 @@ fun AiSettingsSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedButton(
-                    onClick = onDismiss,
+                    onClick = onDone,
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("Cancel", fontSize = 13.sp)
@@ -356,7 +390,7 @@ fun AiSettingsSheet(
                 Button(
                     onClick = {
                         vm.updateSettings(draft)
-                        onDismiss()
+                        onDone()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.AccentPrimary),
                     modifier = Modifier.weight(1f)
@@ -367,7 +401,6 @@ fun AiSettingsSheet(
 
             // Gesture-bar clearance so the Save button is never blocked.
             Spacer(Modifier.height(72.dp))
-        }
     }
 }
 

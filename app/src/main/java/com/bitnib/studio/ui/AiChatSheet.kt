@@ -8,10 +8,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -29,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -82,16 +85,67 @@ fun AiChatSheet(
     chatVm: AiChatViewModel,
     onDismiss: () -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = StudioColors.Panel,
+        contentColor = StudioColors.TextPrimary
+    ) {
+        ImmersiveDialogEffect()
+        AiSidebarPanel(
+            chatVm = chatVm,
+            onClose = onDismiss,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.92f)
+                .padding(start = 4.dp, end = 4.dp, bottom = 64.dp)
+        )
+    }
+}
+
+/**
+ * Sidebar host that swaps between the chat UI and [AiSettingsContent] in place, so opening AI
+ * settings inside the docked panel or portrait overlay never replaces the canvas with a modal sheet.
+ */
+@Composable
+fun AiSidebarPanel(
+    chatVm: AiChatViewModel,
+    onClose: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
     var showSettings by remember { mutableStateOf(false) }
+    if (showSettings) {
+        AiSettingsContent(
+            vm = chatVm,
+            onDone = { showSettings = false },
+            modifier = modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+    } else {
+        AiChatContent(
+            chatVm = chatVm,
+            onOpenSettings = { showSettings = true },
+            onClose = onClose,
+            modifier = modifier
+        )
+    }
+}
+
+/**
+ * Reusable Bitnib AI chat surface: header (model pill / PRO badge / token counter / close),
+ * streaming message list with thinking blocks and tool chips, error bar, composer, starter chips
+ * and keep-screen-on while a run is active. No modal scrim so it can live inside a sidebar.
+ */
+@Composable
+fun AiChatContent(
+    chatVm: AiChatViewModel,
+    onOpenSettings: () -> Unit,
+    onClose: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
     var input by remember { mutableStateOf("") }
     var attachCanvas by remember { mutableStateOf(false) }
 
-    if (showSettings) {
-        AiSettingsSheet(vm = chatVm, onDismiss = { showSettings = false })
-        return
-    }
-
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
     val messages = chatVm.messages
     val usage = chatVm.sessionUsage
@@ -118,18 +172,16 @@ fun AiChatSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = StudioColors.Panel,
-        contentColor = StudioColors.TextPrimary
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth()
     ) {
-        ImmersiveDialogEffect()
+        // Short hosts (the docked AI tab in landscape) need a tighter chrome budget so the
+        // message list keeps a usable viewport.
+        val compact = maxHeight < 320.dp
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .padding(horizontal = 12.dp)
+                .fillMaxSize()
+                .padding(horizontal = 10.dp)
         ) {
             // Header
             Row(
@@ -155,7 +207,7 @@ fun AiChatSheet(
                         .clip(RoundedCornerShape(12.dp))
                         .background(StudioColors.PanelElevated)
                         .border(1.dp, StudioColors.Border, RoundedCornerShape(12.dp))
-                        .clickable { showSettings = true }
+                        .clickable { onOpenSettings() }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -181,6 +233,19 @@ fun AiChatSheet(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+                if (onClose != null) {
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Close AI chat",
+                            tint = StudioColors.TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             // Token counter
@@ -188,7 +253,7 @@ fun AiChatSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 2.dp, bottom = 6.dp)
+                    .padding(top = if (compact) 0.dp else 2.dp, bottom = if (compact) 3.dp else 6.dp)
             ) {
                 Text(
                     "in ${usage.promptTokens} / out ${usage.completionTokens} / total ${usage.totalTokens} tok",
@@ -229,23 +294,32 @@ fun AiChatSheet(
                 if (messages.isEmpty()) {
                     item(key = "starters") {
                         Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 12.dp)
+                                .padding(top = if (compact) 2.dp else 12.dp)
                         ) {
-                            Text(
-                                "Describe a sprite or animation — Bitnib AI drives the live canvas through 57 in-process MCP tools.",
-                                fontSize = 12.sp,
-                                color = StudioColors.TextMuted
-                            )
-                            StarterChipsRow { prompt -> chatVm.send(prompt) }
-                            if (chatVm.settings.apiKey.isBlank() && !chatVm.settings.isLocalEndpoint()) {
+                            if (compact) {
                                 Text(
-                                    "Tip: tap the model pill to add your API key (encrypted with Android Keystore).",
-                                    fontSize = 11.sp,
-                                    color = StudioColors.AccentPrimary
+                                    "57 in-process MCP tools — describe a sprite or edit:",
+                                    fontSize = 10.5.sp,
+                                    color = StudioColors.TextMuted
                                 )
+                                StarterChipsRow(compact = true) { prompt -> chatVm.send(prompt) }
+                            } else {
+                                Text(
+                                    "Describe a sprite or animation — Bitnib AI drives the live canvas through 57 in-process MCP tools.",
+                                    fontSize = 12.sp,
+                                    color = StudioColors.TextMuted
+                                )
+                                StarterChipsRow { prompt -> chatVm.send(prompt) }
+                                if (chatVm.settings.apiKey.isBlank() && !chatVm.settings.isLocalEndpoint()) {
+                                    Text(
+                                        "Tip: tap the model pill to add your API key (encrypted with Android Keystore).",
+                                        fontSize = 11.sp,
+                                        color = StudioColors.AccentPrimary
+                                    )
+                                }
                             }
                         }
                     }
@@ -296,15 +370,17 @@ fun AiChatSheet(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp)
+                    .padding(top = if (compact) 2.dp else 4.dp)
             ) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
                     placeholder = { Text("Describe a sprite, animation or edit…", fontSize = 12.sp) },
-                    maxLines = 4,
+                    maxLines = if (compact) 2 else 4,
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .then(if (compact) Modifier.height(48.dp) else Modifier)
                 )
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -314,7 +390,7 @@ fun AiChatSheet(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(if (compact) 38.dp else 44.dp)
                             .clip(CircleShape)
                             .background(
                                 if (chatVm.isRunning) StudioColors.StatusErr
@@ -336,59 +412,80 @@ fun AiChatSheet(
                                 Icons.Default.Stop,
                                 contentDescription = "Stop",
                                 tint = StudioColors.TextPrimary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(if (compact) 18.dp else 20.dp)
                             )
                             else -> Icon(
                                 Icons.AutoMirrored.Filled.Send,
                                 contentDescription = "Send",
                                 tint = if (sendEnabled) StudioColors.TextPrimary else StudioColors.TextMuted,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(if (compact) 16.dp else 18.dp)
                             )
                         }
                     }
                 }
-            }
-
-            Spacer(Modifier.height(4.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-            ) {
-                val attachModifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (attachCanvas) StudioColors.AccentMcp.copy(alpha = 0.18f) else StudioColors.PanelElevated
-                    )
-                    .border(
-                        1.dp,
-                        if (attachCanvas) StudioColors.AccentMcp else StudioColors.Border,
-                        RoundedCornerShape(12.dp)
-                    )
-                    .clickable { attachCanvas = !attachCanvas }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = attachModifier) {
-                    Icon(
-                        Icons.Default.Image,
-                        contentDescription = null,
-                        tint = if (attachCanvas) StudioColors.AccentMcp else StudioColors.TextMuted,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        if (attachCanvas) "Canvas PNG attached" else "Attach canvas PNG",
-                        fontSize = 11.sp,
-                        color = if (attachCanvas) StudioColors.AccentMcp else StudioColors.TextMuted
-                    )
-                }
-                if (messages.isNotEmpty()) {
-                    StarterChipsRow(compact = true, scrollable = false) { prompt -> chatVm.send(prompt) }
+                if (compact) {
+                    // Fold the attach toggle into the composer row when height is tight.
+                    IconButton(
+                        onClick = { attachCanvas = !attachCanvas },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (attachCanvas) StudioColors.AccentMcp.copy(alpha = 0.18f) else StudioColors.PanelElevated
+                            )
+                    ) {
+                        Icon(
+                            Icons.Default.Image,
+                            contentDescription = if (attachCanvas) "Canvas PNG attached" else "Attach canvas PNG",
+                            tint = if (attachCanvas) StudioColors.AccentMcp else StudioColors.TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
-            Spacer(Modifier.height(72.dp))
+            if (!compact) {
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    val attachModifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            if (attachCanvas) StudioColors.AccentMcp.copy(alpha = 0.18f) else StudioColors.PanelElevated
+                        )
+                        .border(
+                            1.dp,
+                            if (attachCanvas) StudioColors.AccentMcp else StudioColors.Border,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable { attachCanvas = !attachCanvas }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = attachModifier) {
+                        Icon(
+                            Icons.Default.Image,
+                            contentDescription = null,
+                            tint = if (attachCanvas) StudioColors.AccentMcp else StudioColors.TextMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (attachCanvas) "Canvas PNG attached" else "Attach canvas PNG",
+                            fontSize = 11.sp,
+                            color = if (attachCanvas) StudioColors.AccentMcp else StudioColors.TextMuted
+                        )
+                    }
+                    if (messages.isNotEmpty()) {
+                        StarterChipsRow(compact = true, scrollable = false) { prompt -> chatVm.send(prompt) }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
         }
     }
 }

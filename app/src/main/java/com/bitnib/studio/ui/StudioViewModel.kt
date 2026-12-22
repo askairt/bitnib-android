@@ -1,6 +1,7 @@
 package com.bitnib.studio.ui
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -58,8 +59,27 @@ class StudioViewModel {
     var showFloatingPreview by mutableStateOf(false)
         private set
 
-    var showTopFrameStrip by mutableStateOf(true)
+    /** Landscape floating tool folder: collapsed by default, toggled by the folder button. */
+    var showToolTray by mutableStateOf(false)
         private set
+
+    /** Inline Color & Palette Studio shown inside the docked / overlay sidebar. */
+    var showColorStudio by mutableStateOf(false)
+        private set
+
+    /** User-dragged docked sidebar width in dp; 0 = automatic default per tab. */
+    var dockedPanelWidthDp by mutableStateOf(0f)
+        private set
+
+    /** Bottom-docked Timeline & Layers panel (Blender-style): visibility + dragged height. */
+    var showTimelinePanel by mutableStateOf(false)
+        private set
+
+    /** User-dragged timeline panel height in dp; 0 = automatic default. */
+    var timelinePanelHeightDp by mutableStateOf(0f)
+        private set
+
+    private var layoutPrefs: SharedPreferences? = null
 
     var referenceBitmap by mutableStateOf<Bitmap?>(null)
         private set
@@ -125,6 +145,14 @@ class StudioViewModel {
         private set
 
     val currentVersionName: String get() = BuildConfig.VERSION_NAME
+
+    private companion object {
+        // Same prefs file StudioColors / Theme use for theme_id and ui_scale.
+        const val LAYOUT_PREFS_NAME = "bitnib_prefs"
+        const val KEY_DOCKED_PANEL_WIDTH = "docked_panel_width_dp"
+        const val KEY_SHOW_TOOL_TRAY = "show_tool_tray"
+        const val KEY_TIMELINE_PANEL_HEIGHT = "timeline_panel_height_dp"
+    }
 
     val hasUpdateAvailable: Boolean
         get() = updateState is UpdateCheckState.Available ||
@@ -346,8 +374,64 @@ class StudioViewModel {
         }
     }
 
-    fun toggleTopFrameStrip() {
-        showTopFrameStrip = !showTopFrameStrip
+    /** Restores persisted workspace layout (sidebar width, tool tray, timeline height). */
+    fun loadLayoutPrefs(context: Context) {
+        val prefs = context.applicationContext
+            .getSharedPreferences(LAYOUT_PREFS_NAME, Context.MODE_PRIVATE)
+        layoutPrefs = prefs
+        dockedPanelWidthDp = prefs.getFloat(KEY_DOCKED_PANEL_WIDTH, 0f)
+        showToolTray = prefs.getBoolean(KEY_SHOW_TOOL_TRAY, false)
+        timelinePanelHeightDp = prefs.getFloat(KEY_TIMELINE_PANEL_HEIGHT, 0f)
+    }
+
+    private fun saveLayoutPrefs() {
+        val prefs = layoutPrefs ?: return
+        prefs.edit()
+            .putFloat(KEY_DOCKED_PANEL_WIDTH, dockedPanelWidthDp)
+            .putBoolean(KEY_SHOW_TOOL_TRAY, showToolTray)
+            .putFloat(KEY_TIMELINE_PANEL_HEIGHT, timelinePanelHeightDp)
+            .apply()
+    }
+
+    fun toggleToolTray() {
+        showToolTray = !showToolTray
+        saveLayoutPrefs()
+    }
+
+    fun openColorStudio() {
+        showColorStudio = true
+    }
+
+    fun closeColorStudio() {
+        showColorStudio = false
+    }
+
+    fun setDockedPanelWidth(widthDp: Float) {
+        dockedPanelWidthDp = widthDp
+        saveLayoutPrefs()
+    }
+
+    fun resetDockedPanelWidth() {
+        dockedPanelWidthDp = 0f
+        saveLayoutPrefs()
+    }
+
+    fun toggleTimelinePanel() {
+        showTimelinePanel = !showTimelinePanel
+    }
+
+    fun closeTimelinePanel() {
+        showTimelinePanel = false
+    }
+
+    fun setTimelinePanelHeight(heightDp: Float) {
+        timelinePanelHeightDp = heightDp
+        saveLayoutPrefs()
+    }
+
+    fun resetTimelinePanelHeight() {
+        timelinePanelHeightDp = 0f
+        saveLayoutPrefs()
     }
 
     fun syncThemeBg(bgArgb: Int) {

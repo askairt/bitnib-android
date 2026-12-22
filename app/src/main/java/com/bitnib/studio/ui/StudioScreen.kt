@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,14 +12,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.ShowChart
+import androidx.compose.material.icons.automirrored.filled.ViewSidebar
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.CropSquare
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Gesture
@@ -51,13 +55,14 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.ViewSidebar
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -79,24 +84,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlin.math.roundToInt
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -126,12 +140,12 @@ fun StudioScreen(
 ) {
     var canvasViewRef by remember { mutableStateOf<PixelCanvasView?>(null) }
     var nudgeMovesSelection by remember { mutableStateOf(false) }
-    var showTimelineSheet by remember { mutableStateOf(false) }
     var showMcpSheet by remember { mutableStateOf(false) }
-    var showAiChatSheet by remember { mutableStateOf(false) }
+    var showAiSidebar by remember { mutableStateOf(false) }
+    var showColorSidebar by remember { mutableStateOf(false) }
+    var dockedPanelTab by remember { mutableIntStateOf(DOCKED_TAB_PALETTE) }
     val appContext = LocalContext.current
     val aiChatVm = remember { AiChatViewModel() }
-    var showColorPickerSheet by remember { mutableStateOf(false) }
     var showProjectsSheet by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showResizeDialog by remember { mutableStateOf(false) }
@@ -146,6 +160,28 @@ fun StudioScreen(
     var showDockedPanel by remember { mutableStateOf(true) }
     val effectiveWidthDp = LocalConfiguration.current.screenWidthDp / StudioColors.uiScale
     val isWideWorkspace = effectiveWidthDp >= 600f
+    val density = LocalDensity.current
+    val cutoutMetrics = rememberCutoutMetrics(topBarContentHeightPx = with(density) { 44.dp.roundToPx() })
+    val topBarHeightDp = topBarHeight(cutoutMetrics.topInsetPx, density)
+    val openAiSidebar: () -> Unit = {
+        if (isWideWorkspace) {
+            showDockedPanel = true
+            dockedPanelTab = DOCKED_TAB_AI
+        } else {
+            showColorSidebar = false
+            showAiSidebar = !showAiSidebar
+        }
+    }
+    val openColorStudio: () -> Unit = {
+        if (isWideWorkspace) {
+            showDockedPanel = true
+            dockedPanelTab = DOCKED_TAB_PALETTE
+            vm.openColorStudio()
+        } else {
+            showAiSidebar = false
+            showColorSidebar = !showColorSidebar
+        }
+    }
     var pendingExportTarget by remember { mutableStateOf<ScaledExportTarget?>(null) }
     var lastExportScale by remember { mutableIntStateOf(1) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -156,6 +192,7 @@ fun StudioScreen(
 
     LaunchedEffect(Unit) {
         aiChatVm.initialize(appContext)
+        vm.loadLayoutPrefs(appContext)
     }
 
     // Silent startup update check (respects autoCheckEnabled + 12h cooldown + skipped version).
@@ -195,39 +232,44 @@ fun StudioScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .displayCutoutPadding()
+            modifier = Modifier.fillMaxSize()
         ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. Top Compact Bar
+            // 1. Full-bleed Top Bar: Panel background extends up to y = 0 behind the cutout.
             TopStudioBar(
                 vm = vm,
                 isWideWorkspace = isWideWorkspace,
                 showDockedPanel = showDockedPanel,
+                cutout = cutoutMetrics,
+                onToggleFrames = { vm.toggleTimelinePanel() },
                 onToggleDockedPanel = { showDockedPanel = !showDockedPanel },
                 onFitCanvas = { canvasViewRef?.fitCanvas() },
                 onOpenMcp = { showMcpSheet = true },
-                onOpenAiChat = { showAiChatSheet = true },
+                onOpenAiChat = openAiSidebar,
                 onOpenMenu = { showMoreMenu = true }
             )
 
-            // 2. Quick Modifier Strip (Pixel-Perfect, Sym H/V, Tiled, Brush Size, Frames)
-            ModifierStrip(vm = vm)
-
-            // 2b. Pinned Top Frame Strip (quick animation & ghost frame guide)
-            if (vm.showTopFrameStrip) {
-                PinnedFrameStrip(vm = vm)
-            }
-
-            // 2c. Reference Trace Image Bar (when reference image loaded)
-            if (vm.referenceBitmap != null) {
+            // Body below the top bar: full-bleed edge-to-edge in both orientations. Modifiers /
+            // Frames live in collapsible floating drawers over the canvas, not fixed rows.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+            // 2c. Reference Trace Image Bar (portrait strip; landscape floats it over the canvas)
+            if (!isWideWorkspace && vm.referenceBitmap != null) {
                 RefTraceBar(vm = vm)
             }
-
-            // 3. Center Full-Bleed OpenGL ES Canvas (+ Docked Side Panel in wide/landscape layouts)
+            // 3. Center Full-Bleed OpenGL ES Canvas.
+            // Landscape: workspace column (canvas + optional bottom timeline) sits beside the
+            // full-height docked sidebar; portrait: canvas spans full width above the bottom dock.
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            // Landscape selection actions sit in a slim strip above the canvas.
+            if (isWideWorkspace && vm.selection.active) {
+                SelectionActionBar(vm = vm)
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 AndroidView(
                     factory = { ctx ->
                         PixelCanvasView(
@@ -346,23 +388,34 @@ fun StudioScreen(
                     )
                 }
 
-                // Top-left coordinate & mode pill
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                // Low-profile floating `View ▾ | Grid ▾ | Symmetry ▾` pill bar at the top-center
+                // of the workspace (portrait sits below the floating telemetry pill).
+                FloatingModifiersPillBar(
+                    vm = vm,
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(StudioColors.Panel.copy(alpha = 0.85f))
-                        .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        "${vm.spriteInfo.width}×${vm.spriteInfo.height}  (${vm.hoverX},${vm.hoverY})",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = StudioColors.TextPrimary
-                    )
+                        .align(Alignment.TopCenter)
+                        .padding(top = if (isWideWorkspace) 8.dp else 46.dp)
+                )
+
+                // Top-left coordinate & mode pill (portrait; landscape shows it in the top bar)
+                if (!isWideWorkspace) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(StudioColors.Panel.copy(alpha = 0.85f))
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            "${vm.spriteInfo.width}×${vm.spriteInfo.height}  (${vm.hoverX},${vm.hoverY})",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = StudioColors.TextPrimary
+                        )
+                    }
                 }
 
                 // Floating Live Animation Preview (top-right)
@@ -374,6 +427,20 @@ fun StudioScreen(
                             .align(Alignment.TopEnd)
                             .padding(10.dp)
                     )
+                }
+
+                // Landscape: compact reference-opacity strip floats at the bottom of the canvas.
+                if (isWideWorkspace && vm.referenceBitmap != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 10.dp)
+                            .widthIn(max = 300.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, StudioColors.Border, RoundedCornerShape(10.dp))
+                    ) {
+                        RefTraceBar(vm = vm)
+                    }
                 }
 
                 // Split Smart Cursor Pads: Draw buttons on user's chosen side, Arrows on counter side
@@ -468,29 +535,99 @@ fun StudioScreen(
                         )
                     }
                 }
+
+                // Landscape: floating tool folder pinned to the canvas' top-left corner. Collapsed
+                // it is one card; tapping it drops the full tool panel out to the right.
+                if (isWideWorkspace) {
+                    FloatingToolTray(
+                        vm = vm,
+                        onOpenColorPicker = openColorStudio,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 6.dp, top = 8.dp)
+                    )
+                }
+            }
+
+            // Landscape bottom timeline lives inside the workspace column, so the docked
+            // sidebar stays full height from the top bar all the way to the bottom edge.
+            if (isWideWorkspace && vm.showTimelinePanel) {
+                DockedTimelinePanel(vm = vm)
+            }
             }
 
             if (isWideWorkspace && showDockedPanel) {
                 DockedSidePanel(
                     vm = vm,
-                    onOpenColorPicker = { showColorPickerSheet = true },
-                    onOpenTimeline = { showTimelineSheet = true }
+                    chatVm = aiChatVm,
+                    selectedTab = dockedPanelTab,
+                    onSelectTab = { dockedPanelTab = it },
+                    onImportPalette = onImportPalette,
+                    onExportPaletteGpl = onExportPaletteGpl,
+                    onOpenTimeline = { vm.toggleTimelinePanel() }
                 )
             }
             }
 
-            // Selection Action Bar when marquee selection is active
-            if (vm.selection.active) {
-                SelectionActionBar(vm = vm)
-            }
+            // Portrait: compact bottom timeline + horizontal bottom dock (no sidebar).
+            if (!isWideWorkspace) {
+                if (vm.showTimelinePanel) {
+                    DockedTimelinePanel(vm = vm)
+                }
+                if (vm.selection.active) {
+                    SelectionActionBar(vm = vm)
+                }
 
-            // 4. Bottom Dock: Palette + Tool Strip + Timeline/Layers button
-            BottomStudioDock(
-                vm = vm,
-                hidePaletteRow = isWideWorkspace && showDockedPanel,
-                onOpenColorPicker = { showColorPickerSheet = true },
-                onOpenTimeline = { showTimelineSheet = true }
+                // 4. Bottom Dock: Palette + Brush pill + Tool Strip + Timeline/Layers pill
+                BottomStudioDock(
+                    vm = vm,
+                    onOpenColorPicker = openColorStudio,
+                    onOpenTimeline = { vm.toggleTimelinePanel() }
+                )
+            }
+            }
+        }
+
+        // Portrait: non-blocking right-aligned AI sidebar over the live canvas (no modal scrim).
+        if (!isWideWorkspace && showAiSidebar) {
+            AiSidebarPanel(
+                chatVm = aiChatVm,
+                onClose = { showAiSidebar = false },
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(top = topBarHeightDp)
+                    .fillMaxHeight()
+                    .width(
+                        minOf(312.dp, LocalConfiguration.current.screenWidthDp.dp / StudioColors.uiScale * 0.84f)
+                    )
+                    .background(StudioColors.Panel)
+                    .border(1.dp, StudioColors.Border)
             )
+        }
+
+        // Portrait: non-blocking right-aligned Color & Palette Studio overlay (no modal scrim).
+        if (!isWideWorkspace && showColorSidebar) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(top = topBarHeightDp)
+                    .fillMaxHeight()
+                    .width(
+                        minOf(312.dp, LocalConfiguration.current.screenWidthDp.dp / StudioColors.uiScale * 0.84f)
+                    )
+                    .background(StudioColors.Panel)
+                    .border(1.dp, StudioColors.Border)
+            ) {
+                ColorStudioContent(
+                    vm = vm,
+                    onImportPalette = onImportPalette,
+                    onExportPaletteGpl = onExportPaletteGpl,
+                    onDone = { showColorSidebar = false },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
         }
 
         SnackbarHost(
@@ -506,10 +643,6 @@ fun StudioScreen(
         }
     }
 
-    if (showTimelineSheet) {
-        TimelineLayersSheet(vm = vm, onDismiss = { showTimelineSheet = false })
-    }
-
     if (showMcpSheet) {
         McpBridgeSheet(
             vm = vm,
@@ -517,16 +650,9 @@ fun StudioScreen(
             onStopBridge = onStopMcp,
             onOpenAiChat = {
                 showMcpSheet = false
-                showAiChatSheet = true
+                openAiSidebar()
             },
             onDismiss = { showMcpSheet = false }
-        )
-    }
-
-    if (showAiChatSheet) {
-        AiChatSheet(
-            chatVm = aiChatVm,
-            onDismiss = { showAiChatSheet = false }
         )
     }
 
@@ -544,14 +670,6 @@ fun StudioScreen(
         onDismiss = { vm.dismissUpdate() }
     )
 
-    if (showColorPickerSheet) {
-        ColorPickerSheet(
-            vm = vm,
-            onImportPalette = onImportPalette,
-            onExportPaletteGpl = onExportPaletteGpl,
-            onDismiss = { showColorPickerSheet = false }
-        )
-    }
 
     if (showProjectsSheet) {
         ProjectsSheet(
@@ -733,251 +851,6 @@ fun StudioScreen(
 }
 
 @Composable
-private fun TopStudioBar(
-    vm: StudioViewModel,
-    isWideWorkspace: Boolean,
-    showDockedPanel: Boolean,
-    onToggleDockedPanel: () -> Unit,
-    onFitCanvas: () -> Unit,
-    onOpenMcp: () -> Unit,
-    onOpenAiChat: () -> Unit,
-    onOpenMenu: () -> Unit
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(StudioColors.Panel)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        Text(
-            "Bitnib",
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = StudioColors.TextPrimary,
-            modifier = Modifier.padding(start = 6.dp)
-        )
-
-        Spacer(Modifier.weight(1f))
-
-        IconButton(onClick = { vm.undo() }, enabled = vm.canUndo, modifier = Modifier.size(36.dp)) {
-            Icon(
-                Icons.AutoMirrored.Filled.Undo,
-                contentDescription = "Undo",
-                tint = if (vm.canUndo) StudioColors.TextPrimary else StudioColors.TextMuted,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        IconButton(onClick = { vm.redo() }, enabled = vm.canRedo, modifier = Modifier.size(36.dp)) {
-            Icon(
-                Icons.AutoMirrored.Filled.Redo,
-                contentDescription = "Redo",
-                tint = if (vm.canRedo) StudioColors.TextPrimary else StudioColors.TextMuted,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        IconButton(onClick = onFitCanvas, modifier = Modifier.size(36.dp)) {
-            Icon(
-                Icons.Default.FitScreen,
-                contentDescription = "Fit Canvas",
-                tint = StudioColors.TextPrimary,
-                modifier = Modifier.size(19.dp)
-            )
-        }
-
-        // Floating Preview toggle (or Docked Sidebar toggle in wide/landscape workspace)
-        if (isWideWorkspace) {
-            IconButton(onClick = onToggleDockedPanel, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    Icons.Default.ViewSidebar,
-                    contentDescription = "Toggle Docked Panel",
-                    tint = if (showDockedPanel) StudioColors.AccentMcp else StudioColors.TextMuted,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        } else {
-            IconButton(onClick = { vm.toggleFloatingPreview() }, modifier = Modifier.size(34.dp)) {
-                Icon(
-                    Icons.Default.PlayCircleOutline,
-                    contentDescription = "Toggle Live Preview",
-                    tint = if (vm.showFloatingPreview) StudioColors.AccentMcp else StudioColors.TextMuted,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
-        }
-
-        // Virtual Cursor / Direct Touch toggle
-        IconButton(onClick = { vm.toggleVirtualCursor() }, modifier = Modifier.size(34.dp)) {
-            Icon(
-                imageVector = if (vm.canvasConfig.virtualCursor) Icons.Default.CenterFocusStrong else Icons.Default.TouchApp,
-                contentDescription = "Toggle Virtual Cursor",
-                tint = if (vm.canvasConfig.virtualCursor) StudioColors.AccentPrimary else StudioColors.TextMuted,
-                modifier = Modifier.size(19.dp)
-            )
-        }
-
-        // In-App AI Chat sparkle button
-        IconButton(onClick = onOpenAiChat, modifier = Modifier.size(34.dp)) {
-            Icon(
-                Icons.Default.AutoAwesome,
-                contentDescription = "AI Chat",
-                tint = StudioColors.AccentPrimary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        // MCP Status Pill
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clip(RoundedCornerShape(14.dp))
-                .background(
-                    if (vm.mcpState.running) StudioColors.AccentMcp.copy(alpha = 0.2f)
-                    else StudioColors.PanelElevated
-                )
-                .border(
-                    1.dp,
-                    if (vm.mcpState.running) StudioColors.AccentMcp else StudioColors.Border,
-                    RoundedCornerShape(14.dp)
-                )
-                .clickable { onOpenMcp() }
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(if (vm.mcpState.running) StudioColors.StatusOk else StudioColors.TextMuted)
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                "MCP",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (vm.mcpState.running) StudioColors.AccentMcp else StudioColors.TextMuted
-            )
-        }
-
-        IconButton(onClick = onOpenMenu, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Menu", tint = StudioColors.TextPrimary)
-        }
-    }
-}
-
-@Composable
-private fun ModifierStrip(vm: StudioViewModel) {
-    val cfg = vm.canvasConfig
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(StudioColors.Bg)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    ) {
-        QuickTogglePill("PP", cfg.pixelPerfect) { vm.togglePixelPerfect() }
-        QuickTogglePill("SymH", cfg.symmetryH) { vm.toggleSymmetryH() }
-        QuickTogglePill("SymV", cfg.symmetryV) { vm.toggleSymmetryV() }
-        QuickTogglePill("Tile", cfg.tiled) { vm.toggleTiled() }
-        QuickTogglePill("3×3", cfg.tilePreview3x3) { vm.toggleTilePreview3x3() }
-        QuickTogglePill("Grid", cfg.showGrid) { vm.toggleGrid() }
-        QuickTogglePill(
-            if (cfg.tileGridSize > 0) "TGrid:${cfg.tileGridSize}" else "TGrid:Off",
-            cfg.tileGridSize > 0
-        ) { vm.cycleTileGridSize() }
-        QuickTogglePill("Frames", vm.showTopFrameStrip) { vm.toggleTopFrameStrip() }
-        if (cfg.virtualCursor) {
-            QuickTogglePill(
-                if (vm.drawButtonsOnLeft) "Draw:L" else "Draw:R",
-                true
-            ) { vm.toggleDrawButtonsSide() }
-        }
-        QuickTogglePill("${cfg.brushSize}px", cfg.brushSize > 1) {
-            val next = when (cfg.brushSize) {
-                1 -> 2
-                2 -> 3
-                3 -> 5
-                else -> 1
-            }
-            vm.setBrushSize(next)
-        }
-    }
-}
-
-@Composable
-private fun PinnedFrameStrip(vm: StudioViewModel) {
-    val info = vm.spriteInfo
-    val listState = rememberLazyListState()
-    LaunchedEffect(info.activeFrame) {
-        if (info.activeFrame in 0 until info.frames.size) {
-            listState.animateScrollToItem(info.activeFrame)
-        }
-    }
-    val ghostLabel = when (vm.canvasConfig.onionMode) {
-        1 -> "Ghost:Prev"
-        2 -> "Ghost:Both"
-        else -> "Ghost:Off"
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(StudioColors.Panel.copy(alpha = 0.72f))
-            .border(1.dp, StudioColors.Border)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    ) {
-        LazyRow(
-            state = listState,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            items(info.frames, key = { it.index }) { frame ->
-                val active = frame.index == info.activeFrame
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (active) StudioColors.AccentPrimary else StudioColors.PanelElevated)
-                        .border(
-                            1.dp,
-                            if (active) StudioColors.AccentPrimary else StudioColors.Border,
-                            RoundedCornerShape(6.dp)
-                        )
-                        .clickable { vm.selectFrame(frame.index) }
-                        .padding(horizontal = 9.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        "F${frame.index + 1}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (active) Color.White else StudioColors.TextPrimary
-                    )
-                }
-            }
-        }
-        QuickTogglePill("+", false) { vm.addFrame(copyActive = false) }
-        QuickTogglePill("Dup", false) { vm.addFrame(copyActive = true) }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (vm.isPlaying) StudioColors.AccentPrimary.copy(alpha = 0.22f) else StudioColors.PanelElevated)
-                .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
-                .clickable { vm.togglePlayback() }
-                .padding(4.dp)
-        ) {
-            Icon(
-                imageVector = if (vm.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = "Play/Pause",
-                tint = StudioColors.AccentPrimary,
-                modifier = Modifier.size(15.dp)
-            )
-        }
-        QuickTogglePill(ghostLabel, vm.canvasConfig.onionMode > 0) { vm.cycleOnionMode() }
-    }
-}
-
-@Composable
 private fun RefTraceBar(vm: StudioViewModel) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1028,25 +901,45 @@ internal fun ImmersiveDialogEffect() {
     }
 }
 
+/**
+ * Small pill used for view/mode toggles. Active toggles use a neutral elevated fill + subtle
+ * border/text so AccentPrimary stays reserved for the active tool, frame, tab and DRAW action.
+ */
 @Composable
-internal fun QuickTogglePill(label: String, active: Boolean, onClick: () -> Unit) {
+internal fun QuickTogglePill(
+    label: String,
+    active: Boolean,
+    accent: Boolean = false,
+    onClick: () -> Unit
+) {
+    val bg = when {
+        accent && active -> StudioColors.AccentPrimary.copy(alpha = 0.24f)
+        active -> StudioColors.PanelElevated
+        else -> StudioColors.Panel
+    }
+    val borderColor = when {
+        accent && active -> StudioColors.AccentPrimary
+        active -> StudioColors.TextMuted.copy(alpha = 0.55f)
+        else -> StudioColors.Border
+    }
+    val textColor = when {
+        accent && active -> StudioColors.AccentPrimary
+        active -> StudioColors.TextPrimary
+        else -> StudioColors.TextMuted
+    }
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(if (active) StudioColors.AccentMcp.copy(alpha = 0.22f) else StudioColors.Panel)
-            .border(
-                1.dp,
-                if (active) StudioColors.AccentMcp else StudioColors.Border,
-                RoundedCornerShape(6.dp)
-            )
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(6.dp))
             .clickable { onClick() }
             .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(
             label,
             fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (active) StudioColors.AccentMcp else StudioColors.TextMuted
+            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+            color = textColor
         )
     }
 }
@@ -1224,6 +1117,7 @@ private fun NudgeBtn(icon: ImageVector, onClick: () -> Unit) {
     }
 }
 
+/** Bottom-docked, vertically resizable Timeline & Layers panel (Blender-style). */
 @Composable
 private fun SelectionActionBar(vm: StudioViewModel) {
     Row(
@@ -1265,21 +1159,22 @@ private fun SelectionActionBar(vm: StudioViewModel) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             QuickTogglePill("+ Layer", false) { vm.promoteSelectionToLayer() }
-            QuickTogglePill("Done", true) { vm.clearSelection() }
+            QuickTogglePill("Done", true, accent = true) { vm.clearSelection() }
         }
     }
 }
 
+/** Portrait bottom dock: palette + brush pill, horizontal tool strip, unified layer/frame pill. */
 @Composable
 private fun BottomStudioDock(
     vm: StudioViewModel,
-    hidePaletteRow: Boolean = false,
     onOpenColorPicker: () -> Unit,
     onOpenTimeline: () -> Unit
 ) {
     val paletteColors = remember(vm.spriteInfo.paletteHex) {
         vm.spriteInfo.paletteHex.map { parseHexToArgbInt(it) }
     }
+    val hidePadTools = vm.canvasConfig.virtualCursor
 
     Column(
         modifier = Modifier
@@ -1287,77 +1182,78 @@ private fun BottomStudioDock(
             .background(StudioColors.Panel)
             .border(1.dp, StudioColors.Border)
     ) {
-        // Palette strip (moved into DockedSidePanel when active in wide/landscape view)
-        if (!hidePaletteRow) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(vm.canvasConfig.colorArgb))
-                        .border(2.dp, StudioColors.TextPrimary, RoundedCornerShape(6.dp))
-                        .clickable { onOpenColorPicker() }
-                )
-                Spacer(Modifier.width(8.dp))
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(paletteColors) { argb ->
-                        val selected = argb == vm.canvasConfig.colorArgb
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(Color(argb))
-                                .border(
-                                    if (selected) 2.dp else 1.dp,
-                                    if (selected) StudioColors.TextPrimary else StudioColors.Border,
-                                    RoundedCornerShape(5.dp)
-                                )
-                                .clickable { vm.selectColor(argb) }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Tools + Timeline pill
+        // Palette strip: active swatch + compact brush-size pill + swatch scroller
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 6.dp, end = 8.dp, top = if (hidePaletteRow) 4.dp else 0.dp, bottom = 6.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            val tools = remember {
-                listOf(
-                    ToolSpec(CanvasTool.PENCIL, "Draw", Icons.Default.Brush),
-                    ToolSpec(CanvasTool.ERASER, "Erase", Icons.Default.AutoFixHigh),
-                    ToolSpec(CanvasTool.EYEDROPPER, "Pick", Icons.Default.Colorize),
-                    ToolSpec(CanvasTool.BUCKET, "Fill", Icons.Default.FormatColorFill),
-                    ToolSpec(CanvasTool.LINE, "Line", Icons.AutoMirrored.Filled.ShowChart),
-                    ToolSpec(CanvasTool.RECT, "Rect", Icons.Default.CropSquare),
-                    ToolSpec(CanvasTool.ELLIPSE, "Oval", Icons.Default.Circle),
-                    ToolSpec(CanvasTool.SHADING, "Shade", Icons.Default.Gradient),
-                    ToolSpec(CanvasTool.DITHER, "Dither", Icons.Default.GridOn),
-                    ToolSpec(CanvasTool.SELECT, "Select", Icons.Default.SelectAll),
-                    ToolSpec(CanvasTool.WAND, "Wand", Icons.Default.AutoAwesome),
-                    ToolSpec(CanvasTool.LASSO, "Lasso", Icons.Default.Gesture),
-                    ToolSpec(CanvasTool.STAMP, "Stamp", Icons.Default.ContentPaste)
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(vm.canvasConfig.colorArgb))
+                    .border(2.dp, StudioColors.TextPrimary, RoundedCornerShape(6.dp))
+                    .clickable { onOpenColorPicker() }
+            )
+            Spacer(Modifier.width(6.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(StudioColors.PanelElevated)
+                    .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
+                    .clickable { vm.setBrushSize(nextBrushSize(vm.canvasConfig.brushSize)) }
+                    .padding(horizontal = 7.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    "${vm.canvasConfig.brushSize}px",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = StudioColors.TextPrimary
                 )
             }
+            Spacer(Modifier.width(6.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                items(paletteColors) { argb ->
+                    val selected = argb == vm.canvasConfig.colorArgb
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(argb))
+                            .border(
+                                if (selected) 2.dp else 1.dp,
+                                if (selected) StudioColors.TextPrimary else StudioColors.Border,
+                                RoundedCornerShape(5.dp)
+                            )
+                            .clickable { vm.selectColor(argb) }
+                    )
+                }
+            }
+        }
+
+        // Tools + pinned Timeline/Layers pill
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 6.dp, end = 8.dp, bottom = 6.dp)
+        ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState())
             ) {
-                tools.forEach { spec ->
+                StudioTools.forEach { spec ->
+                    // Smart Cursor's floating DRAW / ERASE / PICK pad covers these three already.
+                    if (hidePadTools && spec.tool in SmartCursorPadTools) return@forEach
                     val active = vm.canvasConfig.tool == spec.tool
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1414,12 +1310,6 @@ private fun BottomStudioDock(
         }
     }
 }
-
-private data class ToolSpec(
-    val tool: CanvasTool,
-    val label: String,
-    val icon: ImageVector
-)
 
 @Composable
 private fun NewSpriteDialog(

@@ -66,7 +66,7 @@ private val MANUAL_SECTIONS = listOf(
         badge = "CORE",
         entries = listOf(
             ManualEntry("Smart Cursor Mode", "Hold DRAW/SELECT with one thumb while sliding anywhere on the canvas with your other hand to glide the crosshair pixel-by-pixel without finger occlusion."),
-            ManualEntry("⇄ Side Swap", "Tap the ⇄ icon above the action pad (or Draw:L / Draw:R in the modifier strip) to flip DRAW/ERASE/PICK and the 1px D-pad between left and right hands."),
+            ManualEntry("⇄ Side Swap", "Tap the ⇄ icon above the action pad (or `View ▾ → Draw:L / Draw:R` in the top-center pill bar) to flip DRAW/ERASE/PICK and the 1px D-pad between left and right hands."),
             ManualEntry("Direct Touch Mode", "Tap the crosshair icon in the top bar to switch to direct finger/stylus painting directly on pixels."),
             ManualEntry("Multi-Touch Gestures", "2-finger pinch to zoom and pan • 2-finger quick tap to Undo • 3-finger quick tap to Redo • Fit icon in top bar re-centers the sprite.")
         )
@@ -77,6 +77,7 @@ private val MANUAL_SECTIONS = listOf(
         badge = "TOOLS",
         entries = listOf(
             ManualEntry("Draw / Erase / Pick", "Pixel-perfect single strokes (`PP`), square brush sizes (`1px`, `2px`, `3px`, `5px`), and instant swatch eyedropper (`PICK`)."),
+            ManualEntry("Floating TOOLS Folder & Pill Bar", "In landscape a compact `TOOLS` folder floats at the canvas' top-left — tap it to drop the full tool grid out to the right and tap again to hide it (`Draw` is always listed; `Erase`/`Pick` live on the Smart Cursor pad). The top-center `View ▾ | Grid ▾ | Symmetry ▾` pill bar groups all modifiers (`PP`, `Tile`, `3×3`, `Ghost/Onion`, `Grid`, `TGrid`, `SymH`, `SymV`, `Draw:L/R`) into three low-profile popovers."),
             ManualEntry("Fill / Line / Rect / Oval", "Scanline flood fill (`Fill`), crisp Bresenham lines (`Line`), rectangles (`Rect`), and mid-point ellipses (`Oval`)."),
             ManualEntry("Shade & Dither", "`Shade` steps hues along the palette (`Lighten`/`Darken`), and `Dither` paints an ordered Bayer 4×4 checkerboard pattern."),
             ManualEntry("Select / Wand / Lasso / Stamp", "Rectangular Marquee (`Select`), contiguous color `Wand`, freehand polygon `Lasso`, and copied pixel `Stamp` brush."),
@@ -163,7 +164,9 @@ private val MANUAL_SECTIONS = listOf(
         entries = listOf(
             ManualEntry("Native .aseprite Round-Trip", "Open and save real `.ase` / `.aseprite` files with zlib cels, layers, groups, collapsed flags, locks, linked cels, palettes, tags, and lossless unknown chunks."),
             ManualEntry("Import PNG Layer & Sprite Sheet", "Use `⋮ → Import PNG Layer` to add any PNG onto a new layer (with `Fit Canvas` / `Keep 1:1`), or `⋮ → Import Sheet` to slice a PNG sprite sheet grid into frames—both supporting `Original`, `Nearest`, and `Bayer 4×4` palette quantization."),
-            ManualEntry("Landscape Docked Side Panel", "On tablets or landscape phones (`≥ 600dp` wide), toggle the right-hand sidebar icon in the top bar for docked `Palette`, `Layers`, and `Preview` tabs beside the canvas."),
+            ManualEntry("Edge-to-Edge Cutout-Aware Top Bar", "The slim `44dp` top bar runs full-bleed up behind the camera punch-hole/notch. Portrait splits its controls cleanly around a centered camera rect; landscape keeps controls inset from side cutouts while the canvas spans edge-to-edge. Left: `Bitnib`, Undo/Redo (+ Fit/Cursor in landscape); right: `Frames ▾`, sidebar/preview toggles, `● MCP` pill and `⋮` menu."),
+            ManualEntry("Resizable 4-Tab Sidebar", "On tablets and landscape phones (`≥ 600dp` wide) the right sidebar hosts `Palette`, `Layers`, `Preview` and `AI` tabs beside the live canvas. Tap the swatch or `Studio` to open the full Color & Palette Studio inline; the AI tab hosts chat + settings inline; the Layers tab hosts the full cel matrix + layer operations. Drag the left-edge grip pill to resize the sidebar (double-tap resets), and the layout width is remembered across restarts."),
+            ManualEntry("Blender-Style Bottom Timeline Dock", "Toggle `Frames ▾` in the top bar to open a workspace-width Timeline dock below the canvas (the sidebar stays full height). It opens as a compact strip (header, frame chips, active-layer controls); drag the top grip pill taller than `208dp` to expand the full cel matrix, double-tap to reset height, or tap `⌄` to collapse."),
             ManualEntry("Exports & Projects", "Export crisp `1×–8×` `PNG`, `WebP`, `Animated GIF` (GIF89a), `Sprite Sheet PNG + JSON`, and `Tileset + Tiled .tmj`. Projects autosave locally (`Projects & Auto`)."),
             ManualEntry("Shared Sync Folder", "Bind a SAF folder (`Set Shared Sync Folder`) so Termux scripts and desktop workflows can access synced exports.")
         )

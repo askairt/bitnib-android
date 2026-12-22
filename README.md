@@ -27,7 +27,26 @@ https://github.com/user-attachments/assets/f55a73ab-05fa-43fd-8323-071d930dc681
 | :---: | :---: |
 | <img src="docs/media/03-timeline-layers.png" width="260" alt="Timeline & Layers" /> | <img src="docs/media/04-termux-mcp.png" width="260" alt="Termux MCP Bridge" /> |
 
+### Hybrid Landscape Workspace & Edge-to-Edge UI (`v0.12.0`)
+
+| Landscape Workspace — Floating `TOOLS` Folder + `View ▾ | Grid ▾ | Symmetry ▾` Pills | Floating `TOOLS` Folder + `View ▾` Popover |
+| :---: | :---: |
+| <img src="docs/media/05-landscape-workspace.png" width="320" alt="Landscape Workspace" /> | <img src="docs/media/06-landscape-tools-view-popover.png" width="320" alt="TOOLS Folder & View Popover" /> |
+
+| Workspace-Width Bottom `Timeline` Dock | Resizable Right Sidebar — `AI` Tab | Portrait Cutout-Aware Workspace |
+| :---: | :---: | :---: |
+| <img src="docs/media/07-landscape-timeline.png" width="280" alt="Bottom Timeline Dock" /> | <img src="docs/media/08-landscape-ai-tab.png" width="280" alt="AI Tab in Resizable Sidebar" /> | <img src="docs/media/09-portrait-workspace.png" width="150" alt="Portrait Workspace" /> |
+
 ## Features
+
+- **Edge-to-Edge Hybrid Workspace & Cutout-Aware Chrome (`v0.12.0`)**
+  - **Full-Bleed `44dp` Top Bar**: background extends up behind the camera punch-hole/notch (`CutoutLayout.kt`); portrait splits its controls around the centered camera rect, landscape keeps controls clear of side cutouts while the canvas spans edge-to-edge — `Bitnib` + Undo/Redo on the left, centered `32×32 (16, 16)` telemetry badge, and `Frames ▾`, sidebar/preview toggles, `● MCP` pill + `⋮` on the right.
+  - **Floating Collapsible `TOOLS` Folder (landscape)**: a compact folder card pinned to the canvas' top-left expands the full 3-column tool grid out to the right (tap again to hide) and keeps `Draw` always listed — `Erase`/`Pick` stay deduplicated on the Smart Cursor pad. Canvas keeps the full width.
+  - **`View ▾ | Grid ▾ | Symmetry ▾` Pill Bar**: low-profile floating pill bar centered at the top of the canvas workspace with three popovers — `View` (`PP`, `Tile`, `3×3`, `Ghost/Onion`, `Draw:L/R`), `Grid` (`Grid`, `TGrid`), `Symmetry` (`SymH`, `SymV`) — in neutral fills so the coral accent stays reserved for active tool/frame/selection.
+  - **Resizable 4-Tab Right Sidebar (`DockedSidePanel` / `DockedSidePanel.kt`)**: `Palette | Layers | Preview | AI` tabs beside the live canvas on `≥ 600dp` wide screens — drag the left-edge grip pill to resize (double-tap resets, width persisted in `bitnib_prefs`). `Palette` opens the full **Color & Palette Studio inline** (`ColorStudioContent`) with a sticky brush-size (`1px–5px`) + `L1 · F1/1` footer; `Layers` hosts the full Timeline & Layers detail (cel matrix, groups, tags); `AI` hosts Bitnib AI chat + inline AI Settings.
+  - **Blender-Style Bottom `Timeline` Dock**: hidden by default, toggled via `Frames ▾` in the top bar; spans only the workspace width so the sidebar stays full height. Opens as a compact strip (`140dp` landscape / `170dp` portrait) with frame chips + active-layer controls; drag the top grip pill past `208dp` to expand the full cel matrix (double-tap resets, height persisted), `⌄` collapses.
+  - **Portrait Overlay Panels**: AI Chat, AI Settings and the Color Studio open as right-hand non-blocking overlays (no dark scrim) so the canvas stays visible.
+  - **Persisted Workspace Layout**: sidebar width, `TOOLS` folder state and timeline dock height are saved in `bitnib_prefs` and restored on launch.
 
 - **C++20 NDK Core Engine (`app/src/main/cpp/engine/`)**
   - `document.h/.cpp` — `RGBA` & `INDEXED` color modes, layers, groups, linked cels, frames, tags, Endesga-32 starter palette, and lossless `RawChunk` passthrough.
@@ -35,7 +54,7 @@ https://github.com/user-attachments/assets/f55a73ab-05fa-43fd-8323-071d930dc681
   - `tools.h/.cpp` — Transactional `UndoManager` (64 states, 128 MB budget & atomic multi-step transactions), non-destructive `FloatingSelection` (drag, RotSprite rotate, flip, and `+ Layer` promotion), Pixel-Perfect stroke filter, Symmetry (H/V), Tiled mode, Pencil, Eraser, Scanline Flood Fill, Bresenham Line, Rect, Ellipse, Shading Ink, Ordered Bayer Dithering, **Dither Gradient Fill**, **5×7 Bitmap Pixel Text**, **Hue / Sat / Bright Adjustment**, 1px Outline, Marquee / **Magic Wand** / **Lasso** masked selections, **Crop to Selection**, **Trim Transparent Borders**, Custom Brush Stamp, Layer Groups (`Nest`/`Ungroup`, inherited lock/visibility), Frame Reorder (`moveFrameCmd` + linked-cel normalization), Unlinked `Copy Cel` / `Paste Cel`, 9-Point Anchor Canvas Resize, **2× EPX Upscale**, and **Sprite Palette Extraction**.
   - `aseprite_io.h/.cpp` — Clean-room `.ase`/`.aseprite` binary reader/writer (`zlib` compressed cels, layers, palettes, tags, and unknown-chunk passthrough).
 - **Phone-First Smart Cursor, Pinned Frame Strip & OpenGL ES 2.0 Canvas (`app/src/main/java/com/bitnib/studio/canvas/`)**
-  - **Pinned Top Frame Strip & Ghost Guide**: Toggleable top strip (`Frames` pill) for rapid animation workflow with instant frame switching (`F1..Fn`), `+`, `Dup`, Play/Pause, and `Ghost:Off` / `Ghost:Prev` / `Ghost:Both` ghost-frame guides.
+  - **`Frames ▾` Timeline Dock & Ghost Guide**: Toggle the workspace-width bottom Timeline strip from `Frames ▾` in the top bar for instant frame switching (`F1..Fn`), `+`, `Dup`, Play/Pause, and `Ghost:Off` / `Ghost:Prev` / `Ghost:Both` ghost-frame guides; drag taller for the full cel matrix.
   - **Seamless `3×3` Preview & Major Tile Grid**: Toggleable `3×3` wrap-around neighbor rendering and `8×8` / `16×16` / `32×32` `TGrid` dividers for seamless tile authoring.
   - **Contoured Wand & Lasso Outlines**: True pixel-boundary OpenGL contour outlines for Magic Wand and Lasso selections, plus a theme-adaptive checkerboard and pixel grid.
   - **Reference Image Trace Mode**: Overlay a reference photo across the pixel canvas with adjustable trace opacity (`Reference Image (Trace)` in the `⋮` menu).
@@ -45,7 +64,7 @@ https://github.com/user-attachments/assets/f55a73ab-05fa-43fd-8323-071d930dc681
   - **Multi-Touch Gestures**: 2-finger pinch/zoom & pan, 2-finger tap to Undo, 3-finger tap to Redo, plus toggleable Direct Touch mode.
 - **12 App Themes, Compact Menu, Custom Brush Library & Tilemap Slicer (`app/src/main/java/com/bitnib/studio/ui/`)**
   - **Categorized Compact Menu (`StudioMenuSheet`)**: Organized `FILE & PROJECT`, `EXPORT (1×–8×)`, `CANVAS & EFFECTS`, and `APP & HELP` bottom sheet.
-  - **Landscape & Tablet Docked Workspace (`DockedSidePanel`)**: Adaptive wide-screen (`≥ 600dp`) sidebar with `Palette`, `Layers`, and `Preview` tabs docked beside the OpenGL canvas (toggleable from the top bar) while reclaiming the bottom palette bar height.
+  - **Landscape & Tablet Docked Workspace (`DockedSidePanel`)**: Adaptive wide-screen (`≥ 600dp`) resizable sidebar with `Palette`, `Layers`, `Preview` and `AI` tabs docked beside the OpenGL canvas (toggleable from the top bar) — inline Color & Palette Studio, inline AI chat/settings, `L1 · F1/1` frame/layer badge and persisted width, while reclaiming the bottom palette bar height.
   - **Sprite Sheet Importer, PNG-to-Layer & Palette Quantizer (`ImageImporter`)**: Import any PNG onto a new layer (`Fit Canvas` or `Keep 1:1`) or slice an entire PNG sprite sheet (`frameW × frameH`) into animation frames—with `Original`, `Nearest`, or `Bayer 4×4` palette quantization.
   - **Persistent Custom Brush Library (`BrushLibrarySheet`)** & **Tileset Slicer (`TilesetSheet`)**: Save persistent custom stamp brushes, slice canvases into deduplicated `8×8` / `16×16` / `32×32` tiles (tap any tile to equip as `Stamp`), and run **Pixel Text**, **Dither Gradient Fill**, and **Adjust Hue / Sat / Bright** dialogs.
   - **Non-Destructive Floating Selection & Smart Cursor Reuse**: Drag inside any Marquee/Wand/Lasso cutout, use **Flip H/V** or **RotSprite `Rot45°`** without overwriting underlying artwork, promote to **`+ Layer`** or merge with **`Done`**, and toggle **`CURSOR` / `MOVE SEL`** to reuse the Smart Cursor D-pad (plus **`Crop`** to selection).
