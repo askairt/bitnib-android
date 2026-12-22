@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,13 +23,10 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.ViewSidebar
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircleOutline
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -45,12 +43,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Edge-to-edge, bar-band cutout-aware top bar (44dp + top cutout inset).
+ * Edge-to-edge, cutout-aware top bar.
  *
- * Landscape: brand + Undo/Redo + Fit + Cursor on the left, centered canvas telemetry badge,
- * and Frames ▾ (bottom Timeline dock), Sidebar, Preview, MCP pill + overflow on the right.
- * Portrait: brand + Undo/Redo + Frames on the left; Fit, Preview, Cursor, AI, MCP + overflow on
- * the right, split around a centered punch-hole camera rect.
+ * Landscape (44dp): brand, Undo/Redo, centered canvas readout with the consolidated
+ * `View / Grid / Sym ▾` popover, then Frames ▾, Preview, sidebar toggle, MCP pill + overflow.
+ * Portrait (48dp): brand, Undo/Redo, AI, MCP pill + overflow; canvas modifiers and Frames move to
+ * the 36dp [PortraitContextStrip] below the bar.
  */
 @Composable
 internal fun TopStudioBar(
@@ -67,27 +65,29 @@ internal fun TopStudioBar(
 ) {
     val density = LocalDensity.current
     val gap = cutout.topBarGap
-    val barHeight = topBarHeight(cutout.topInsetPx, density)
-    // Bar-band-aware insets: a side cutout that sits mid-edge (landscape) does NOT inset the
-    // top bar, so its background and controls stay full-bleed from x = 0.
+    val baseHeight = if (isWideWorkspace) StudioTokens.TopBarLandscapeHeight else StudioTokens.TopBarPortraitHeight
+    val barHeight = topBarHeight(cutout.topInsetPx, density, baseHeight)
     val leftInsetDp = with(density) { gap.leftInsetPx.toDp() }
     val rightInsetDp = with(density) { gap.rightInsetPx.toDp() }
     val gapLeftDp = with(density) { gap.leftSafeWidthPx.toDp() }
     val gapRightStartDp = with(density) { gap.rightSafeStartPx.toDp() }
-    // Portrait with a centered punch-hole: the right group starts after the camera rect.
-    // Landscape: right group is wide enough to sit clear of the left group.
-    val rightRegionStartDp = if (gap.hasCenterCutout) gapRightStartDp + 4.dp else leftInsetDp + 160.dp
+    val rightRegionStartDp = if (gap.hasCenterCutout) gapRightStartDp + 4.dp else leftInsetDp + if (isWideWorkspace) 130.dp else 118.dp
     val rightRegionEndDp = if (gap.hasCenterCutout) 4.dp else rightInsetDp + 4.dp
     val showBrand = !gap.hasCenterCutout || gapLeftDp >= 118.dp
     val toggleTint = { on: Boolean -> if (on) StudioColors.TextPrimary else StudioColors.TextMuted }
+    val cfg = vm.canvasConfig
+    val viewActive = cfg.pixelPerfect || cfg.tiled || cfg.tilePreview3x3 || cfg.onionMode > 0 ||
+        cfg.showGrid || cfg.tileGridSize > 0 || cfg.virtualCursor || vm.showFloatingPreview
+    val symActive = cfg.symmetryH || cfg.symmetryV
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(barHeight)
             .background(StudioColors.Panel)
+            .border(StudioTokens.FlatOutline, StudioColors.Border)
     ) {
-        // Left group: brand, Undo/Redo (+ Fit/Cursor in landscape, Frames in portrait).
+        // Left group: brand + Undo/Redo.
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -119,49 +119,31 @@ internal fun TopStudioBar(
                 tint = if (vm.canRedo) StudioColors.TextPrimary else StudioColors.TextMuted,
                 compact = !isWideWorkspace
             )
-            if (isWideWorkspace) {
-                BarIconButton(
-                    onClick = onFitCanvas,
-                    icon = Icons.Default.FitScreen,
-                    description = "Fit Canvas",
-                    tint = StudioColors.TextPrimary
-                )
-                BarIconButton(
-                    onClick = { vm.toggleVirtualCursor() },
-                    icon = if (vm.canvasConfig.virtualCursor) Icons.Default.CenterFocusStrong else Icons.Default.TouchApp,
-                    description = "Toggle Virtual Cursor",
-                    tint = toggleTint(vm.canvasConfig.virtualCursor),
-                    active = vm.canvasConfig.virtualCursor
-                )
-            } else {
-                BarIconButton(
-                    onClick = onToggleFrames,
-                    icon = Icons.Default.Movie,
-                    description = "Frames",
-                    tint = toggleTint(vm.showTimelinePanel),
-                    active = vm.showTimelinePanel,
-                    compact = true
-                )
-            }
         }
 
-        // Landscape center telemetry badge (hidden when a top cutout splits the bar).
+        // Landscape center: canvas readout on top + consolidated View / Grid / Sym popover below.
         if (isWideWorkspace && !gap.hasCenterCutout) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(StudioColors.PanelElevated)
-                    .border(1.dp, StudioColors.Border, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.align(Alignment.Center)
             ) {
                 Text(
-                    "${vm.spriteInfo.width}×${vm.spriteInfo.height}  (${vm.hoverX},${vm.hoverY})",
+                    "${vm.spriteInfo.width}×${vm.spriteInfo.height} (${vm.hoverX},${vm.hoverY})",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.5.sp,
-                    color = StudioColors.TextMuted
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = StudioColors.TextPrimary,
+                    maxLines = 1
                 )
+                Spacer(Modifier.height(1.dp))
+                ModifierDropdownPill(
+                    label = "View / Grid / Sym",
+                    active = viewActive || symActive,
+                    compact = true
+                ) {
+                    ViewGridSymPopoverContent(vm = vm, onFitCanvas = onFitCanvas)
+                }
             }
         }
 
@@ -182,43 +164,20 @@ internal fun TopStudioBar(
                 if (isWideWorkspace) {
                     BarFramesPill(active = vm.showTimelinePanel, onClick = onToggleFrames)
                     BarIconButton(
-                        onClick = onToggleDockedPanel,
-                        icon = Icons.AutoMirrored.Filled.ViewSidebar,
-                        description = "Toggle Docked Panel",
-                        tint = toggleTint(showDockedPanel),
-                        active = showDockedPanel
-                    )
-                    BarIconButton(
                         onClick = { vm.toggleFloatingPreview() },
                         icon = Icons.Default.PlayCircleOutline,
                         description = "Toggle Live Preview",
                         tint = toggleTint(vm.showFloatingPreview),
                         active = vm.showFloatingPreview
                     )
+                    BarIconButton(
+                        onClick = onToggleDockedPanel,
+                        icon = Icons.AutoMirrored.Filled.ViewSidebar,
+                        description = "Toggle Docked Panel",
+                        tint = toggleTint(showDockedPanel),
+                        active = showDockedPanel
+                    )
                 } else {
-                    BarIconButton(
-                        onClick = onFitCanvas,
-                        icon = Icons.Default.FitScreen,
-                        description = "Fit Canvas",
-                        tint = StudioColors.TextPrimary,
-                        compact = true
-                    )
-                    BarIconButton(
-                        onClick = { vm.toggleFloatingPreview() },
-                        icon = Icons.Default.PlayCircleOutline,
-                        description = "Toggle Live Preview",
-                        tint = toggleTint(vm.showFloatingPreview),
-                        active = vm.showFloatingPreview,
-                        compact = true
-                    )
-                    BarIconButton(
-                        onClick = { vm.toggleVirtualCursor() },
-                        icon = if (vm.canvasConfig.virtualCursor) Icons.Default.CenterFocusStrong else Icons.Default.TouchApp,
-                        description = "Toggle Virtual Cursor",
-                        tint = toggleTint(vm.canvasConfig.virtualCursor),
-                        active = vm.canvasConfig.virtualCursor,
-                        compact = true
-                    )
                     BarIconButton(
                         onClick = onOpenAiChat,
                         icon = Icons.Default.AutoAwesome,
@@ -228,7 +187,7 @@ internal fun TopStudioBar(
                     )
                 }
 
-                // MCP Status Pill (extra gap so an active toggle's highlight never merges with it)
+                // MCP Status Pill
                 Spacer(Modifier.width(if (isWideWorkspace) 3.dp else 2.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -240,19 +199,14 @@ internal fun TopStudioBar(
                             else StudioColors.PanelElevated
                         )
                         .border(
-                            1.dp,
+                            StudioTokens.FlatOutline,
                             if (vm.mcpState.running) StudioColors.AccentMcp else StudioColors.Border,
                             RoundedCornerShape(14.dp)
                         )
                         .clickable { onOpenMcp() }
                         .padding(horizontal = if (isWideWorkspace) 7.dp else 6.dp, vertical = if (isWideWorkspace) 4.dp else 3.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (vm.mcpState.running) StudioColors.StatusOk else StudioColors.TextMuted)
-                    )
+                    StatusDot(if (vm.mcpState.running) StudioColors.StatusOk else StudioColors.TextMuted, 7)
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "MCP",
@@ -274,40 +228,109 @@ internal fun TopStudioBar(
     }
 }
 
-/** Compact `Frames ▾` pill that toggles the bottom Timeline dock. */
+/**
+ * Portrait-only 36dp context strip: canvas readout, `View/Grid ▾`, `Sym ▾`, `Frames ▾` and the
+ * brush-size pill. Scrolls horizontally instead of clipping on narrow screens.
+ */
 @Composable
-private fun BarFramesPill(active: Boolean, onClick: () -> Unit) {
+internal fun PortraitContextStrip(
+    vm: StudioViewModel,
+    onToggleFrames: () -> Unit,
+    onFitCanvas: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cfg = vm.canvasConfig
+    val viewGridActive = cfg.pixelPerfect || cfg.tiled || cfg.tilePreview3x3 || cfg.onionMode > 0 ||
+        cfg.showGrid || cfg.tileGridSize > 0 || cfg.virtualCursor || vm.showFloatingPreview
+    val symActive = cfg.symmetryH || cfg.symmetryV
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(StudioTokens.ContextStripHeight)
+            .background(StudioColors.Panel)
+            .border(StudioTokens.FlatOutline, StudioColors.Border)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp)
+    ) {
+        Text(
+            "${vm.spriteInfo.width}×${vm.spriteInfo.height} (${vm.hoverX},${vm.hoverY})",
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = StudioColors.TextPrimary,
+            maxLines = 1,
+            modifier = Modifier.padding(end = 2.dp)
+        )
+        ModifierDropdownPill("View/Grid", viewGridActive, compact = true) {
+            ViewGridPopoverContent(vm = vm, onFitCanvas = onFitCanvas)
+        }
+        ModifierDropdownPill("Sym", symActive, compact = true) {
+            SymPopoverContent(vm = vm)
+        }
+        BarFramesPill(active = vm.showTimelinePanel, onClick = onToggleFrames, compact = true)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .clip(RoundedCornerShape(StudioTokens.CornerRadius))
+                .background(StudioColors.PanelElevated)
+                .border(StudioTokens.FlatOutline, StudioColors.Border, RoundedCornerShape(StudioTokens.CornerRadius))
+                .clickable { vm.setBrushSize(nextBrushSize(vm.canvasConfig.brushSize)) }
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                "${cfg.brushSize}px",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = StudioColors.TextPrimary,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** Compact `Frames ▾` pill that toggles the Timeline strip under the top bar. */
+@Composable
+private fun BarFramesPill(active: Boolean, onClick: () -> Unit, compact: Boolean = false) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(StudioTokens.CornerRadius))
             .background(if (active) StudioColors.PanelElevated else Color.Transparent)
             .border(
-                1.dp,
+                StudioTokens.FlatOutline,
                 if (active) StudioColors.TextMuted.copy(alpha = 0.5f) else Color.Transparent,
-                RoundedCornerShape(8.dp)
+                RoundedCornerShape(StudioTokens.CornerRadius)
             )
             .clickable { onClick() }
-            .padding(start = 6.dp, end = 3.dp, top = 4.dp, bottom = 4.dp)
+            .padding(
+                start = if (compact) 5.dp else 6.dp,
+                end = 2.dp,
+                top = if (compact) 2.dp else 4.dp,
+                bottom = if (compact) 2.dp else 4.dp
+            )
     ) {
         Icon(
             Icons.Default.Movie,
             contentDescription = null,
             tint = if (active) StudioColors.TextPrimary else StudioColors.TextMuted,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(if (compact) 14.dp else 16.dp)
         )
         Spacer(Modifier.width(3.dp))
         Text(
             "Frames",
-            fontSize = 11.sp,
+            fontSize = if (compact) 10.sp else 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (active) StudioColors.TextPrimary else StudioColors.TextMuted
+            color = if (active) StudioColors.TextPrimary else StudioColors.TextMuted,
+            maxLines = 1
         )
         Icon(
             Icons.Default.KeyboardArrowDown,
             contentDescription = "Frames timeline",
             tint = StudioColors.TextMuted,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(if (compact) 13.dp else 15.dp)
         )
     }
 }
@@ -335,7 +358,7 @@ internal fun BarIconButton(
                 .clip(RoundedCornerShape(7.dp))
                 .background(if (active) StudioColors.PanelElevated else Color.Transparent)
                 .border(
-                    1.dp,
+                    StudioTokens.FlatOutline,
                     if (active) StudioColors.TextMuted.copy(alpha = 0.5f) else Color.Transparent,
                     RoundedCornerShape(7.dp)
                 )

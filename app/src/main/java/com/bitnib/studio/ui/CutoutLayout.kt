@@ -49,7 +49,10 @@ data class CutoutMetrics(
     val leftInsetPx: Int = 0,
     val rightInsetPx: Int = 0,
     val barWidthPx: Int = 0,
-    val topBarGap: TopCutoutGap = TopCutoutGap(0, 0, false)
+    val topBarGap: TopCutoutGap = TopCutoutGap(0, 0, false),
+    /** Vertical band (window pixels) covered by a left-edge cutout in landscape, or 0 when none. */
+    val leftCutoutTopPx: Int = 0,
+    val leftCutoutBottomPx: Int = 0
 )
 
 /**
@@ -135,6 +138,15 @@ fun View.readCutoutMetrics(topBarContentHeightPx: Int): CutoutMetrics {
             }
         }
     }
+    // Vertical span of a side cutout hugging the left edge (landscape camera punch-hole), used
+    // by the vertical tool rail to route its buttons around the lens instead of behind it.
+    val edgeZone = (fallbackWidth / 6).coerceAtLeast(1)
+    var leftTop = Int.MAX_VALUE
+    var leftBottom = Int.MIN_VALUE
+    rects.filter { it.left <= edgeZone && it.bottom > it.top }.forEach {
+        if (it.top < leftTop) leftTop = it.top
+        if (it.bottom > leftBottom) leftBottom = it.bottom
+    }
     val barWidth = fallbackWidth
     val bandBottom = topBarContentHeightPx.coerceAtLeast(1) + cutoutInsets.top
     val gap = computeTopCutoutGap(barWidth, rects, barTopPx = 0, barBottomPx = bandBottom)
@@ -147,15 +159,21 @@ fun View.readCutoutMetrics(topBarContentHeightPx: Int): CutoutMetrics {
         leftInsetPx = cutoutInsets.left,
         rightInsetPx = cutoutInsets.right,
         barWidthPx = barWidth,
-        topBarGap = gap
+        topBarGap = gap,
+        leftCutoutTopPx = if (leftTop == Int.MAX_VALUE) 0 else leftTop,
+        leftCutoutBottomPx = if (leftBottom == Int.MIN_VALUE) 0 else leftBottom
     )
 }
 
-/** Base height of the studio top bar; grows when a top cutout is taller than that. */
+/** Base height of the landscape studio top bar; grows when a top cutout is taller than that. */
 val StudioTopBarBaseHeight: Dp = 44.dp
 
-fun topBarHeight(topInsetPx: Int, density: Density): Dp =
-    maxOf(StudioTopBarBaseHeight, with(density) { topInsetPx.toDp() } + 12.dp)
+fun topBarHeight(
+    topInsetPx: Int,
+    density: Density,
+    baseHeight: Dp = StudioTopBarBaseHeight
+): Dp =
+    maxOf(baseHeight, with(density) { topInsetPx.toDp() } + 12.dp)
 
 /**
  * Compose-friendly observable wrapper around [readCutoutMetrics]: refreshes on first layout,

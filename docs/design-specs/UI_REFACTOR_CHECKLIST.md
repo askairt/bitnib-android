@@ -1,0 +1,53 @@
+# Bitnib UI v2 Refactor Checklist
+
+Branch: `refactor/bitnib-ui-v2` (from `48337cc` / v0.12.5)
+Spec: `.agents/rules/bitnib-ui-spec.md` + `docs/design-specs/01..06`
+
+## Phase 1 — Theme & Core Workspace Shell
+- [x] `Theme.kt` — flat outline borders + 8dp corner-radius tokens (`StudioTokens`)
+- [x] `CutoutLayout.kt` — landscape/portrait cutout safe-area insets verified
+- [x] `TopStudioBar.kt` — 44dp landscape bar / 48dp portrait bar + 36dp context strip, consolidated View/Grid/Sym popover
+- [x] `VerticalToolRail.kt` — 56dp scrollable left rail in landscape + brush-size indicator at bottom
+- [x] `FloatingPanels.kt` & `FloatingPreviewCard.kt` — cursor pads in lower-left/lower-right gutters, no sprite overlap
+- [x] `StudioScreen.kt` — portrait & landscape shells wired, stacked chrome/duplicates removed, Draw:L intact
+- [x] Verify: `assembleDebug testDebugUnitTest --tests com.bitnib.studio.ui.CutoutLayoutTest`
+- [x] Commit: `refactor(ui): phase 1 workspace shell and theme tokens`
+
+## Phase 2 — Sidebar, Color Picker & Timeline
+- [ ] `DockedSidePanel.kt` — 220dp right panel, 48dp tabs, scrollable palette grid, sticky footer brush sizes + L·F badge, 32dp layer rows with opacity/blend
+- [ ] `DockedTimelinePanel.kt` — collapsible 44dp strip under top bar + expand button
+- [ ] `TimelineLayersSheet.kt` — cel matrix, Ghost/onion, FPS, + / Dup / Del
+- [ ] `ColorPickerSheet.kt` — HSV field, Hue slider, Hex/RGB inputs, palette import/export (Lospec/GPL)
+- [ ] Verify: `assembleDebug`
+- [ ] Commit: `refactor(ui): phase 2 sidebar, color picker, and timeline`
+
+## Phase 3 — Studio Menu, Projects & Asset Tools
+- [ ] `StudioMenuSheet.kt` — grouped FILE / CANVAS / APP, 280dp
+- [ ] `ProjectsSheet.kt` — 320dp 2-col thumbnail grid, metadata, Coral-Orange FAB
+- [ ] `BrushLibrarySheet.kt` — 280dp presets, dither patterns, save-as-brush
+- [ ] `TilesetSheet.kt` & `PowerToolsDialogs.kt` — preserve actions, align tokens
+- [ ] Verify: `assembleDebug`
+- [ ] Commit: `refactor(ui): phase 3 menu, projects, and asset sheets`
+
+## Phase 4 — AI Assistant, Floating Keyboard, MCP Bridge & Theme Picker
+- [ ] `AiChatSheet.kt` — 360dp, ref chip, collapsible thinking, tool chips, token readout, Undo/Apply bar, ⌨ toggle chip + read-only composer while keyboard active
+- [ ] `FloatingMiniKeyboard.kt` (NEW) — floating compact keyboard, pure-Kotlin `applyKey`, `use_in_app_keyboard` pref
+- [ ] `applyKey` unit test under `app/src/test/java/com/bitnib/studio/ui/`
+- [ ] `AiSettingsSheet.kt` — provider, Base URL, masked key, model, temperature, connection test (preserve effort + proMode)
+- [ ] `McpBridgeSheet.kt` — stays in `com.bitnib.studio.ui`, server toggle, status, endpoint copy, live log
+- [ ] `ThemePickerSheet.kt` — swatch grid + system dark mode toggle
+- [ ] Verify: `assembleDebug testDebugUnitTest --tests com.bitnib.studio.ui.*`
+- [ ] Commit: `refactor(ui): phase 4 AI, floating keyboard, MCP bridge, and theme picker`
+
+## Phase 5 — Manual, App Update & Import Dialogs
+- [ ] `ManualSheet.kt` — 300dp, search field, tabbed reference sections
+- [ ] `AppUpdateDialog.kt` — 320dp, version/changelog hierarchy, primary action wired to real update state
+- [ ] `ImportImageDialog.kt` — 320dp, scaling filter, fit mode, quantization, dithering
+- [ ] Verify: `assembleDebug`
+- [ ] Commit: `refactor(ui): phase 5 manual, update, and import dialogs`
+
+## Phase 6 — Final Audit
+- [ ] Full `assembleDebug testDebugUnitTest`
+- [ ] `git diff --name-only 48337cc..HEAD` confirms zero read-only contract files touched
+- [ ] Unused imports / small-landscape clipping / no mockup placeholder text
+- [ ] Final checklist update committed

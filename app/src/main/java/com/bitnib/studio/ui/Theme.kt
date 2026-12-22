@@ -1,6 +1,7 @@
 package com.bitnib.studio.ui
 
 import android.content.Context
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -13,7 +14,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+
+/** Flat Material (2010-2020) layout tokens shared across screens and sheets. */
+object StudioTokens {
+    val CornerRadius = 8.dp
+    val FlatOutline = 1.dp
+    val CardShape = RoundedCornerShape(CornerRadius)
+    val TopBarLandscapeHeight = 44.dp
+    val TopBarPortraitHeight = 48.dp
+    val ContextStripHeight = 36.dp
+    val ToolRailWidth = 56.dp
+    val BottomDockHeight = 56.dp
+    val TimelineStripHeight = 44.dp
+    val SidebarWidth = 220.dp
+    val TabHeight = 48.dp
+    val LayerRowHeight = 32.dp
+    val DialogWidth = 320.dp
+    val MenuSheetWidth = 280.dp
+    val ChatSheetWidth = 360.dp
+    val ManualSheetWidth = 300.dp
+}
 
 data class StudioTheme(
     val id: String,
